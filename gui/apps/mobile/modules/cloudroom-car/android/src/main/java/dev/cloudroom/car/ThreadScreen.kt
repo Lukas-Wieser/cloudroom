@@ -39,9 +39,12 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
     val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK).build()
     if (loading) return MessageTemplate.Builder("Lädt").setHeader(header).setLoading(true).build()
     val template = MessageTemplate.Builder(message).setHeader(header).setIcon(carContext.icon(thread.status.icon))
-    answer?.let { text ->
-      template.addAction(Action.Builder().setTitle("Vorlesen").setOnClickListener { speaker.say(text.take(1500)) }.build())
-    }
+    template.addAction(
+      Action.Builder().setTitle("Anrufen").setOnClickListener {
+        speaker.stop()
+        CallService.start(carContext, thread)
+      }.build(),
+    )
     template.addAction(
       Action.Builder().setTitle("Antworten").setOnClickListener {
         speaker.stop()

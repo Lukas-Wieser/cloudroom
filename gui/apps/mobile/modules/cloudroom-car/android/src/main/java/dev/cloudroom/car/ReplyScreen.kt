@@ -83,7 +83,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread) : Scree
         }
         if (cancelled) return@execute onMain { fail("Aufnahme abgebrochen") }
         onMain { step = Step.TRANSCRIBING }
-        val heard = transcribe(carContext.applicationContext, wav(pcm.toByteArray()))
+        val heard = transcribe(carContext.applicationContext, wav(pcm.toByteArray(), CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE))
         onMain {
           if (heard.isEmpty()) fail("Nichts verstanden") else { step = Step.CONFIRM; text = heard }
         }
@@ -111,14 +111,6 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread) : Scree
     }
   }
 
-  private fun wav(pcm: ByteArray): ByteArray {
-    val rate = CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE
-    val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-    header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
-    header.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
-    header.put("data".toByteArray()).putInt(pcm.size)
-    return header.array() + pcm
-  }
 
   private fun send() {
     if (sending) return

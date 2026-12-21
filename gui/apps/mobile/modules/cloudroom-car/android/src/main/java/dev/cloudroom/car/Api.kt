@@ -130,3 +130,12 @@ fun sendMessage(context: Context, threadId: String, text: String) {
 fun stopThread(context: Context, threadId: String) {
   request(context, "/threads/$threadId/stop", "application/json", "{}".toByteArray(), 30_000)
 }
+
+/** 16-bit mono PCM as a WAV file. */
+fun wav(pcm: ByteArray, rate: Int): ByteArray {
+  val header = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+  header.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
+  header.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+  header.put("data".toByteArray()).putInt(pcm.size)
+  return header.array() + pcm
+}

@@ -89,6 +89,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       failure = error
       publish()
       if (listChanged) notifyChildrenChanged("threads")
+      showWidgets(this, next, error)
     }
   }
 
@@ -107,6 +108,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
           PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID,
       )
       .setState(if (speaking) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
+    if (thread != null) state.addCustomAction("call", "Agent anrufen", R.drawable.car_call)
     if (thread?.status == Status.WORKING) state.addCustomAction("stop", "Agent stoppen", R.drawable.car_stop)
     session.setPlaybackState(state.build())
   }
@@ -186,6 +188,11 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     }
     override fun onCustomAction(action: String?, extras: Bundle?) {
       if (action == "stop") stopAgent()
+      if (action == "call") current?.let {
+        quiet()
+        publish()
+        CallService.start(this@CloudroomMediaService, it)
+      }
     }
   }
 }
