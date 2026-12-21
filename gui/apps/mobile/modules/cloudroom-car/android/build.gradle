@@ -1,0 +1,21 @@
+// Android Auto (prototype): autolinked from modules/, so `expo prebuild --clean` keeps it without a config plugin.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.cloudroom'
+version = '0.1.0'
+
+android {
+  namespace "dev.cloudroom.car"
+  defaultConfig {
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  implementation "androidx.car.app:app:1.7.0"
+  implementation "androidx.car.app:app-projected:1.7.0"
+}
