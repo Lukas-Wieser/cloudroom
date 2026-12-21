@@ -6,21 +6,27 @@ import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
+import androidx.car.app.model.CarIcon
+import androidx.car.app.model.GridItem
+import androidx.car.app.model.GridTemplate
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
-import androidx.car.app.model.ListTemplate
-import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
+fun CarContext.icon(drawable: Int) = CarIcon.Builder(IconCompat.createWithResource(this, drawable)).build()
+
+/** Start screen: one big status tile per thread, the ones that need a person first. */
 class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
   private val main = Handler(Looper.getMainLooper())
   private var poller: ScheduledExecutorService? = null
-  private var state: Threads? = null
+  private var threads: List<CarThread>? = null
+  private var failure: String? = null
 
   init {
     lifecycle.addObserver(this)
@@ -30,10 +36,13 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
   override fun onStart(owner: LifecycleOwner) {
     poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
       executor.scheduleWithFixedDelay({
-        val next = loadThreads(carContext.applicationContext)
+        val result = runCatching { loadThreads(carContext.applicationContext) }
         main.post {
-          if (next != state) {
-            state = next
+          val next = result.getOrNull()
+          val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: "Threads nicht lesbar" }
+          if (next != threads || error != failure) {
+            threads = next
+            failure = error
             invalidate()
           }
         }
@@ -48,20 +57,24 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
 
   override fun onGetTemplate(): Template {
     val header = Header.Builder().setTitle("Cloudroom").setStartHeaderAction(Action.APP_ICON).build()
-    val template = ListTemplate.Builder().setHeader(header)
-    val current = state ?: return template.setLoading(true).build()
-    val items = ItemList.Builder()
-    when (current) {
-      is Threads.Failed -> items.setNoItemsMessage(current.message)
-      is Threads.Loaded -> {
-        items.setNoItemsMessage("Keine Threads")
-        // The car decides how many rows it shows (often 6, while driving).
-        val limit = carContext.getCarService(ConstraintManager::class.java)
-          .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-        current.threads.take(limit).forEach {
-          items.addItem(Row.Builder().setTitle(it.title).addText(it.status).build())
-        }
-      }
+    val template = GridTemplate.Builder().setHeader(header)
+    // Car API 7+: the biggest tiles the car offers.
+    if (carContext.carAppApiLevel >= 7) template.setItemSize(GridTemplate.ITEM_SIZE_LARGE)
+    val current = threads
+    if (current == null && failure == null) return template.setLoading(true).build()
+    val items = ItemList.Builder().setNoItemsMessage(failure ?: "Keine Threads")
+    // The car decides how many tiles it shows.
+    val limit = carContext.getCarService(ConstraintManager::class.java)
+      .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_GRID)
+    current.orEmpty().take(limit).forEach { thread ->
+      items.addItem(
+        GridItem.Builder()
+          .setTitle(thread.title)
+          .setText(thread.status.label)
+          .setImage(carContext.icon(thread.status.icon), GridItem.IMAGE_TYPE_LARGE)
+          .setOnClickListener { screenManager.push(ThreadScreen(carContext, thread)) }
+          .build(),
+      )
     }
     return template.setSingleList(items.build()).build()
   }

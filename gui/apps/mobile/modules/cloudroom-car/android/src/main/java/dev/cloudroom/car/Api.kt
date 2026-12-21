@@ -1,0 +1,127 @@
+package dev.cloudroom.car
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.webkit.CookieManager
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** For every blocking call below: never call them on the main thread. */
+val io = Executors.newCachedThreadPool()
+
+enum class Status(val label: String, val icon: Int) {
+  WAITING("Wartet", R.drawable.car_waiting),
+  ERROR("Fehler", R.drawable.car_error),
+  WORKING("Arbeitet", R.drawable.car_working),
+  READY("Bereit", R.drawable.car_ready),
+}
+
+data class CarThread(val id: String, val title: String, val status: Status, val attentionAt: Long)
+
+/** A failure with a short text the car can show. */
+class CarError(message: String) : IOException(message)
+
+private const val SIGN_IN = "Bitte Cloudroom am Handy öffnen und anmelden"
+
+/** One request to the server the phone app shows, signed in with the WebView's own cookie. */
+private fun request(context: Context, path: String, contentType: String? = null, body: ByteArray? = null, timeout: Int = 10_000): String {
+  val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
+  val origin = info.metaData?.getString("dev.cloudroom.APP_ORIGIN") ?: throw CarError("App-Adresse fehlt")
+  val cookie = CookieManager.getInstance().getCookie(origin) ?: throw CarError(SIGN_IN)
+  try {
+    val connection = URL("$origin/api/v1$path").openConnection() as HttpURLConnection
+    try {
+      // A signed-out phone is redirected to the website: never follow with the cookie.
+      connection.instanceFollowRedirects = false
+      connection.connectTimeout = 10_000
+      connection.readTimeout = timeout
+      connection.setRequestProperty("Cookie", cookie)
+      connection.setRequestProperty("Accept", "application/json")
+      if (body != null) {
+        connection.requestMethod = "POST"
+        connection.doOutput = true
+        connection.setRequestProperty("Origin", origin)
+        connection.setRequestProperty("Content-Type", contentType)
+        connection.setFixedLengthStreamingMode(body.size)
+        connection.outputStream.use { it.write(body) }
+      }
+      return when (val code = connection.responseCode) {
+        in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
+        in 300..399, 401 -> throw CarError(SIGN_IN)
+        else -> throw CarError("Cloudroom-Fehler (HTTP $code)")
+      }
+    } finally {
+      connection.disconnect()
+    }
+  } catch (error: CarError) {
+    throw error
+  } catch (error: IOException) {
+    throw CarError("Cloudroom nicht erreichbar")
+  }
+}
+
+fun loadThreads(context: Context): List<CarThread> {
+  val list = JSONArray(request(context, "/threads?archived=false"))
+  return (0 until list.length()).map { list.getJSONObject(it) }
+    .filter { it.isNull("archivedAt") && it.isNull("deletedAt") && it.optString("visibility") != "hidden" }
+    .map {
+      val display = it.optJSONObject("runtime")?.optString("displayStatus") ?: it.optString("status")
+      val status = when {
+        it.optBoolean("hasPendingInteraction") -> Status.WAITING
+        display == "error" -> Status.ERROR
+        display == "idle" -> Status.READY
+        else -> Status.WORKING
+      }
+      CarThread(it.getString("id"), shortTitle(it), status, it.optLong("latestAttentionAt"))
+    }
+    .sortedWith(compareBy<CarThread> { it.status }.thenByDescending { it.attentionAt })
+}
+
+/** Titles cut from a first prompt can be markup (`<wake …>`): a date says more than that. */
+private fun shortTitle(thread: JSONObject): String {
+  val title = listOf("title", "titleFallback")
+    .firstNotNullOfOrNull { key -> if (thread.isNull(key)) null else thread.optString(key).trim().ifEmpty { null } }
+  if (title != null && !title.startsWith("<")) return title
+  return "Thread " + SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY).format(Date(thread.optLong("createdAt")))
+}
+
+/** The agent's last answer as plain text, or null when there is none yet. */
+fun loadOutput(context: Context, threadId: String): String? {
+  val result = JSONObject(request(context, "/threads/$threadId/output"))
+  val text = listOf("partialOutput", "output", "error")
+    .firstNotNullOfOrNull { key -> if (result.isNull(key)) null else result.optString(key).ifBlank { null } }
+  return text?.let(::plainText)
+}
+
+private fun plainText(markdown: String) = markdown
+  .replace(Regex("```[\\s\\S]*?```"), " (Code) ")
+  .replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+  .replace(Regex("[*_`#>|]+"), "")
+  .replace(Regex("\\n{2,}"), "\n")
+  .trim()
+
+/** The server's own dictation, the one the app's microphone button uses. */
+fun transcribe(context: Context, wav: ByteArray): String {
+  val boundary = "cloudroom-${System.nanoTime()}"
+  val body = ByteArrayOutputStream().apply {
+    write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+    write(wav)
+    write("\r\n--$boundary--\r\n".toByteArray())
+  }.toByteArray()
+  val answer = request(context, "/system/voice-transcription", "multipart/form-data; boundary=$boundary", body, 60_000)
+  return JSONObject(answer).getString("text").trim()
+}
+
+fun sendMessage(context: Context, threadId: String, text: String) {
+  val part = JSONObject().put("type", "text").put("text", text).put("mentions", JSONArray())
+  val body = JSONObject().put("input", JSONArray().put(part)).put("mode", "auto")
+  request(context, "/threads/$threadId/send", "application/json", body.toString().toByteArray(), 30_000)
+}
