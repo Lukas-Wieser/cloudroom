@@ -125,3 +125,8 @@ fun sendMessage(context: Context, threadId: String, text: String) {
   val body = JSONObject().put("input", JSONArray().put(part)).put("mode", "auto")
   request(context, "/threads/$threadId/send", "application/json", body.toString().toByteArray(), 30_000)
 }
+
+/** Stops the agent's running turn, like the app's stop button. */
+fun stopThread(context: Context, threadId: String) {
+  request(context, "/threads/$threadId/stop", "application/json", "{}".toByteArray(), 30_000)
+}
