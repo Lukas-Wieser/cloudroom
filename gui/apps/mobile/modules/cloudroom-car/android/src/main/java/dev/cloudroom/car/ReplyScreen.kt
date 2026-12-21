@@ -25,7 +25,8 @@ import kotlin.math.abs
  * Records a reply with the car's microphone, shows what was understood, and sends it only after "Senden".
  * The car allows five screens per task, so there is no "again" button: going back and replying does the same.
  */
-class ReplyScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext), DefaultLifecycleObserver {
+/** With no `thread`, what is said starts a new one. */
+class ReplyScreen(carContext: CarContext, private val thread: CarThread?) : Screen(carContext), DefaultLifecycleObserver {
   private enum class Step { PERMISSION, RECORDING, TRANSCRIBING, CONFIRM, FAILED }
 
   private var step = Step.PERMISSION
@@ -116,7 +117,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread) : Scree
     if (sending) return
     sending = true
     io.execute {
-      val result = runCatching { sendMessage(carContext.applicationContext, thread.id, text) }
+      val result = runCatching { if (thread == null) createThread(carContext.applicationContext, text) else sendMessage(carContext.applicationContext, thread.id, text) }
       ContextCompat.getMainExecutor(carContext).execute {
         val error = result.exceptionOrNull()
         if (error == null) {
@@ -131,7 +132,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread) : Scree
   }
 
   override fun onGetTemplate(): Template {
-    val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK).build()
+    val header = Header.Builder().setTitle(thread?.title ?: "Neuer Thread").setStartHeaderAction(Action.BACK).build()
     val message = when (step) {
       Step.PERMISSION -> "Bitte das Mikrofon am Handy erlauben"
       Step.RECORDING -> "Ich höre zu …"

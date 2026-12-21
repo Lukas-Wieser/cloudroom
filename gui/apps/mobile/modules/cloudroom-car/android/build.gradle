@@ -16,8 +16,8 @@ android {
 }
 
 dependencies {
-  implementation "androidx.car.app:app:1.7.0"
-  implementation "androidx.car.app:app-projected:1.7.0"
+  implementation "androidx.car.app:app:1.8.0-rc01"
+  implementation "androidx.car.app:app-projected:1.8.0-rc01"
   // The media card beside navigation.
   implementation "androidx.media:media:1.7.0"
   // "Agent anrufen": a self-managed call the car shows like a phone call.

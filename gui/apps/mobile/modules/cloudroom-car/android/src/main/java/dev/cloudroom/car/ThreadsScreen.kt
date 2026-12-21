@@ -56,7 +56,9 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
   }
 
   override fun onGetTemplate(): Template {
-    val header = Header.Builder().setTitle("Cloudroom").setStartHeaderAction(Action.APP_ICON).build()
+    val header = Header.Builder().setTitle("Cloudroom").setStartHeaderAction(Action.APP_ICON)
+      .addEndHeaderAction(Action.Builder().setIcon(carContext.icon(R.drawable.car_play)).setOnClickListener { screenManager.push(PlayerScreen(carContext)) }.build())
+      .build()
     val template = GridTemplate.Builder().setHeader(header)
     // Car API 7+: the biggest tiles the car offers.
     if (carContext.carAppApiLevel >= 7) template.setItemSize(GridTemplate.ITEM_SIZE_LARGE)
@@ -66,7 +68,16 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     // The car decides how many tiles it shows.
     val limit = carContext.getCarService(ConstraintManager::class.java)
       .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_GRID)
-    current.orEmpty().take(limit).forEach { thread ->
+    if (current != null) {
+      items.addItem(
+        GridItem.Builder()
+          .setTitle("Neuer Thread")
+          .setImage(carContext.icon(R.drawable.car_new), GridItem.IMAGE_TYPE_LARGE)
+          .setOnClickListener { screenManager.push(ReplyScreen(carContext, null)) }
+          .build(),
+      )
+    }
+    current.orEmpty().take(limit - 1).forEach { thread ->
       items.addItem(
         GridItem.Builder()
           .setTitle(thread.title)
