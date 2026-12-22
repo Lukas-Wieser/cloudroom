@@ -34,6 +34,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   private var stopArmedUntil = 0L
 
   private val current get() = threads.firstOrNull { it.id == currentId } ?: threads.firstOrNull()
+  private val settings by lazy { getSharedPreferences("cloudroom-car", MODE_PRIVATE) }
   private val main by lazy { ContextCompat.getMainExecutor(this) }
 
   override fun onCreate() {
@@ -67,20 +68,22 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       val director = loaded?.let { loadDirector(applicationContext) }
       main.execute {
         result.sendResult(
-          loaded?.map {
-            val description = MediaDescriptionCompat.Builder()
-              .setMediaId(it.id).setTitle(it.title).setSubtitle(it.status.label).setIconBitmap(bitmap(it.status.icon, TILE_INSET)).build()
-            MediaItem(description, MediaItem.FLAG_PLAYABLE)
-          }.orEmpty().toMutableList().also { items ->
-            val description = MediaDescriptionCompat.Builder()
-              .setMediaId(NEW_THREAD).setTitle("Neuer Thread").setIconBitmap(bitmap(R.drawable.car_new, TILE_INSET)).build()
-            if (loaded != null) items.add(0, MediaItem(description, MediaItem.FLAG_PLAYABLE))
-            if (director != null) {
-              val call = MediaDescriptionCompat.Builder()
-                .setMediaId(DIRECTOR).setTitle("Director anrufen").setIconBitmap(bitmap(R.drawable.car_director, TILE_INSET)).build()
-              items.add(0, MediaItem(call, MediaItem.FLAG_PLAYABLE))
-            }
-          },
+          loaded?.let { threads ->
+            val list = settings.getBoolean(AS_LIST, false)
+            fun item(id: String, title: String, icon: Int, subtitle: String? = null) = MediaItem(
+              MediaDescriptionCompat.Builder()
+                .setMediaId(id).setTitle(title).setSubtitle(subtitle).setIconBitmap(bitmap(icon, if (list) 0 else TILE_INSET))
+                // Each item says how it wants to be shown, so switching needs no new connection (1 = list, 2 = grid).
+                .setExtras(Bundle().apply { putInt("android.media.browse.CONTENT_STYLE_SINGLE_ITEM_HINT", if (list) 1 else 2) })
+                .build(),
+              MediaItem.FLAG_PLAYABLE,
+            )
+            listOfNotNull(
+              director?.let { item(DIRECTOR, "Director anrufen", R.drawable.car_director) },
+              item(NEW_THREAD, "Neuer Thread", R.drawable.car_new),
+              item(LAYOUT, if (list) "Als Kacheln" else "Als Liste", R.drawable.car_layout),
+            ) + threads.map { item(it.id, it.title, it.status.icon, it.status.label) }
+          }.orEmpty().toMutableList(),
         )
       }
     }
@@ -206,6 +209,11 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     override fun onSkipToNext() = move(1)
     override fun onSkipToPrevious() = move(-1)
     override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+      if (mediaId == LAYOUT) {
+        settings.edit().putBoolean(AS_LIST, !settings.getBoolean(AS_LIST, false)).apply()
+        publish()
+        return notifyChildrenChanged("threads")
+      }
       quiet()
       if (mediaId == DIRECTOR) return callDirector()
       if (mediaId == NEW_THREAD) {
@@ -225,6 +233,8 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     /** Android Auto fixes the tile size; a margin inside the 256 px picture makes the symbol smaller. */
     const val TILE_INSET = 56
     const val DIRECTOR = "director"
+    const val LAYOUT = "layout"
+    const val AS_LIST = "asList"
 
     /** Some cars show this service's own list instead of the car app: ask for big tiles there too (2 = grid). */
     val TILES = Bundle().apply {
