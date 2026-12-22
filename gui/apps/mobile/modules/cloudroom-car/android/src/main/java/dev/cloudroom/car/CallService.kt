@@ -39,6 +39,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** The thread id of a call that starts a new thread. */
+const val NEW_THREAD = "new"
+
 /**
  * A "phone call" with one thread: the agent's last answer is spoken, you answer by voice, it is read back, and only
  * after "ja" it is sent; then the call waits for the agent's reply. Say "auflegen" or hang up to end.
@@ -116,9 +119,10 @@ class CallService : Service() {
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
       return say("Bitte erlaube Cloudroom am Handy das Mikrofon.")
     }
+    val isNew = id == NEW_THREAD
     var silent = 0
-    var answer = runCatching { io { loadOutput(applicationContext, id) } }.getOrNull()
-    say("$title. ${answer?.take(400) ?: "Noch keine Antwort."} Was soll ich dem Agenten sagen?")
+    var answer = if (isNew) null else runCatching { io { loadOutput(applicationContext, id) } }.getOrNull()
+    say(if (isNew) "Neuer Thread. Was soll der Agent tun?" else "$title. ${answer?.take(400) ?: "Noch keine Antwort."} Was soll ich dem Agenten sagen?")
     while (silent < 2) {
       ensureActive()
       val heard = listen()
@@ -136,10 +140,14 @@ class CallService : Service() {
         continue
       }
       try {
-        io { sendMessage(applicationContext, id, heard) }
+        io { if (isNew) createThread(applicationContext, heard) else sendMessage(applicationContext, id, heard) }
       } catch (error: CarError) {
         say(error.message ?: "Nicht gesendet")
         continue
+      }
+      if (isNew) {
+        say("Der neue Thread ist gestartet.")
+        break
       }
       say("Gesendet. Ich warte auf den Agenten.")
       answer = awaitAnswer(id, answer)

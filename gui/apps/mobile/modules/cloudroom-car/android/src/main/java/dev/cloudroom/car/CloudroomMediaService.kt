@@ -58,19 +58,23 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
 
   // Thread titles are private: only this app and Android Auto may browse them.
   override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? =
-    if (clientPackageName == packageName || clientPackageName == "com.google.android.projection.gearhead") BrowserRoot("threads", null) else null
+    if (clientPackageName == packageName || clientPackageName == "com.google.android.projection.gearhead") BrowserRoot("threads", TILES) else null
 
   override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaItem>>) {
     result.detach()
     io.execute {
-      val loaded = runCatching { loadThreads(applicationContext) }.getOrNull().orEmpty()
+      val loaded = runCatching { loadThreads(applicationContext) }.getOrNull()
       main.execute {
         result.sendResult(
-          loaded.map {
+          loaded?.map {
             val description = MediaDescriptionCompat.Builder()
               .setMediaId(it.id).setTitle(it.title).setSubtitle(it.status.label).setIconBitmap(bitmap(it.status.icon)).build()
             MediaItem(description, MediaItem.FLAG_PLAYABLE)
-          }.toMutableList(),
+          }.orEmpty().toMutableList().also { items ->
+            val description = MediaDescriptionCompat.Builder()
+              .setMediaId(NEW_THREAD).setTitle("Neuer Thread").setIconBitmap(bitmap(R.drawable.car_new)).build()
+            if (loaded != null) items.add(0, MediaItem(description, MediaItem.FLAG_PLAYABLE))
+          },
         )
       }
     }
@@ -183,6 +187,10 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     override fun onSkipToPrevious() = move(-1)
     override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
       quiet()
+      if (mediaId == NEW_THREAD) {
+        publish()
+        return CallService.start(this@CloudroomMediaService, CarThread(NEW_THREAD, "Neuer Thread", Status.READY, 0))
+      }
       currentId = mediaId
       readAloud()
     }
@@ -193,6 +201,15 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
         publish()
         CallService.start(this@CloudroomMediaService, it)
       }
+    }
+  }
+
+  private companion object {
+    /** Some cars show this service's own list instead of the car app: ask for big tiles there too (2 = grid). */
+    val TILES = Bundle().apply {
+      putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
+      putInt("android.media.browse.CONTENT_STYLE_PLAYABLE_HINT", 2)
+      putInt("android.media.browse.CONTENT_STYLE_BROWSABLE_HINT", 2)
     }
   }
 }
