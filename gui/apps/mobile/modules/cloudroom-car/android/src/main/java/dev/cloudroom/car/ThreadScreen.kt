@@ -76,7 +76,9 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
   }
 
   private fun say(text: String) {
-    (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text)
+    (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text) {
+      ReadAloud.done(carContext.applicationContext, thread.id, text)
+    }
   }
 
   override fun onGetTemplate(): Template {

@@ -126,7 +126,13 @@ class CallService : Service() {
     val isNew = id == NEW_THREAD
     var silent = 0
     var answer = if (isNew) null else runCatching { io { loadOutput(applicationContext, id) } }.getOrNull()
-    say(if (isNew) getString(R.string.car_call_new) else getString(R.string.car_call_open, title, answer?.take(400) ?: (getString(R.string.car_no_answer) + ".")))
+    val first = answer
+    if (first != null && ReadAloud.was(applicationContext, id, first)) {
+      say(getString(R.string.car_call_listening))
+    } else {
+      say(if (isNew) getString(R.string.car_call_new) else getString(R.string.car_call_open, title, first?.take(400) ?: (getString(R.string.car_no_answer) + ".")))
+      if (first != null) ReadAloud.done(applicationContext, id, first)
+    }
     while (silent < 2) {
       ensureActive()
       val heard = listen()
@@ -150,7 +156,7 @@ class CallService : Service() {
       say(getString(R.string.car_call_waiting))
       answer = awaitAnswer(id, answer)
       say(answer?.take(600)?.let { getString(R.string.car_call_more, it) } ?: getString(R.string.car_call_busy))
-      if (answer == null) break
+      ReadAloud.done(applicationContext, id, answer ?: break)
     }
     say(getString(R.string.car_call_bye))
   }

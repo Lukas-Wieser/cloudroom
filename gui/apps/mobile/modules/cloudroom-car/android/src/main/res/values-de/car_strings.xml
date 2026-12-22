@@ -66,4 +66,5 @@
   <string name="car_model_size">Lädt beim Einschalten %1$d MB</string>
   <string name="car_waiting_answer">Gesendet. Der Agent arbeitet …</string>
   <string name="car_natural_voice">Natürliche Vorlesestimme</string>
+  <string name="car_call_listening">Ich höre.</string>
 </resources>

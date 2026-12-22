@@ -31,7 +31,16 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
   /** Stops the natural voice that is speaking. */
   private var speaking: AtomicBoolean? = null
 
-  fun say(text: String) {
+  /** For the text being said: runs once it was said to its end. */
+  private var finished: () -> Unit = {}
+
+  private fun end() {
+    audio.abandonAudioFocusRequest(focus)
+    onDone()
+  }
+
+  fun say(text: String, finished: () -> Unit = {}) {
+    this.finished = finished
     speaking?.set(true)
     if (!NaturalVoice.ready(app)) return phoneVoice(text)
     tts.stop()
@@ -46,7 +55,7 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
         if (!stopped.get()) phoneVoice(text)
         return@thread
       }
-      if (!stopped.get()) { audio.abandonAudioFocusRequest(focus); onDone() }
+      if (!stopped.get()) { finished(); end() }
     }
   }
 
@@ -59,9 +68,9 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
     tts.setAudioAttributes(attributes)
     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
       override fun onStart(id: String?) {}
-      override fun onDone(id: String?) { audio.abandonAudioFocusRequest(focus); this@Speaker.onDone() }
+      override fun onDone(id: String?) { finished(); end() }
       @Deprecated("Deprecated in Java")
-      override fun onError(id: String?) { audio.abandonAudioFocusRequest(focus); this@Speaker.onDone() }
+      override fun onError(id: String?) = end()
     })
     audio.requestAudioFocus(focus)
     tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "answer")

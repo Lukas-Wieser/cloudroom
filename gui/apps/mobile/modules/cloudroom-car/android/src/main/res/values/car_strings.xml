@@ -66,4 +66,5 @@
   <string name="car_model_size">Downloads %1$d MB when switched on</string>
   <string name="car_waiting_answer">Sent. The agent is working …</string>
   <string name="car_natural_voice">Natural voice for reading aloud</string>
+  <string name="car_call_listening">I am listening.</string>
 </resources>

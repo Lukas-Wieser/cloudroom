@@ -155,9 +155,12 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       val result = runCatching { loadOutput(applicationContext, thread.id) }
       main.execute {
         if (press != request) return@execute
-        val answer = result.getOrNull()?.take(600)
+        val output = result.getOrNull()
+        val answer = output?.take(600)
           ?: (result.exceptionOrNull() as? CarError)?.message ?: getString(R.string.car_no_answer)
-        speaker.say("${thread.title}. ${getString(thread.status.label)}. $answer")
+        speaker.say("${thread.title}. ${getString(thread.status.label)}. $answer") {
+          if (output != null) ReadAloud.done(applicationContext, thread.id, output)
+        }
       }
     }
   }
