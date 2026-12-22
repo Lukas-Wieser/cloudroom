@@ -30,6 +30,7 @@ fun carSettings(context: Context) = context.getSharedPreferences("cloudroom-car"
 
 const val AS_LIST = "asList"
 const val NOTIFY = "notify"
+const val PHONE_SPEECH = "phoneSpeech"
 private const val MORE_TAB = "more"
 private const val DIRECTOR_TAB = "director"
 
@@ -216,6 +217,8 @@ private fun settingsList(carContext: CarContext): ListTemplate.Builder {
     .build()
   return ListTemplate.Builder().setSingleList(
     ItemList.Builder()
+      // Off: calls are understood by Cloudroom (or your OpenAI key), as in the phone app.
+      .addItem(row("Anrufe: Spracherkennung des Handys", PHONE_SPEECH, true))
       .addItem(row("Fertige Antworten melden", NOTIFY, true))
       .addItem(row("Medienansicht als Liste", AS_LIST, false))
       .build(),
