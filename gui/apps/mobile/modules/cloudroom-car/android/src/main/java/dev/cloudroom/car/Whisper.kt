@@ -51,10 +51,10 @@ object Whisper {
       if (done.exists()) done.length() else File(folder(context), part.name + ".part").length()
     }
     return when {
-      complete(context) -> "Modell ist geladen"
-      downloading.get() -> "Lädt: ${have * 100 / total} %"
-      failed != null -> "Download abgebrochen, erneut einschalten"
-      else -> "Lädt beim Einschalten ${total / 1_000_000} MB"
+      complete(context) -> context.getString(R.string.car_model_ready)
+      downloading.get() -> context.getString(R.string.car_model_loading, (have * 100 / total).toInt())
+      failed != null -> context.getString(R.string.car_model_failed)
+      else -> context.getString(R.string.car_model_size, (total / 1_000_000).toInt())
     }
   }
 

@@ -21,19 +21,17 @@ import org.json.JSONObject
 /** For every blocking call below: never call them on the main thread. */
 val io = Executors.newCachedThreadPool()
 
-enum class Status(val label: String, val icon: Int) {
-  WAITING("Wartet", R.drawable.car_waiting),
-  ERROR("Fehler", R.drawable.car_error),
-  WORKING("Arbeitet", R.drawable.car_working),
-  READY("Bereit", R.drawable.car_ready),
+enum class Status(val label: Int, val icon: Int) {
+  WAITING(R.string.car_status_waiting, R.drawable.car_waiting),
+  ERROR(R.string.car_status_error, R.drawable.car_error),
+  WORKING(R.string.car_status_working, R.drawable.car_working),
+  READY(R.string.car_status_ready, R.drawable.car_ready),
 }
 
 data class CarThread(val id: String, val title: String, val status: Status, val attentionAt: Long, val projectId: String = "proj_personal")
 
 /** A failure with a short text the car can show. [passing]: only the connection failed, the next try may work. */
 class CarError(message: String, val passing: Boolean = false) : IOException(message)
-
-private const val SIGN_IN = "Bitte Cloudroom am Handy öffnen und anmelden"
 
 /**
  * One request to the server the phone app shows, signed in with the WebView's own cookie. Opened from the car with the
@@ -50,7 +48,7 @@ private fun request(context: Context, path: String, contentType: String? = null,
       Log.w("CloudroomCar", "request failed: ${error.javaClass.simpleName}: ${error.message}")
       // Interrupted: the screen was closed, nobody waits for the answer.
       val closed = error is InterruptedIOException && error !is SocketTimeoutException
-      if (closed || SystemClock.elapsedRealtime() >= giveUp) throw CarError("Cloudroom nicht erreichbar", passing = true)
+      if (closed || SystemClock.elapsedRealtime() >= giveUp) throw CarError(context.getString(R.string.car_unreachable), passing = true)
       Thread.sleep(1_000)
     }
   }
@@ -58,8 +56,8 @@ private fun request(context: Context, path: String, contentType: String? = null,
 
 private fun requestOnce(context: Context, path: String, contentType: String?, body: ByteArray?, timeout: Int): String {
   val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
-  val origin = info.metaData?.getString("dev.cloudroom.APP_ORIGIN") ?: throw CarError("App-Adresse fehlt")
-  val cookie = CookieManager.getInstance().getCookie(origin) ?: throw CarError(SIGN_IN)
+  val origin = info.metaData?.getString("dev.cloudroom.APP_ORIGIN") ?: throw CarError(context.getString(R.string.car_no_origin))
+  val cookie = CookieManager.getInstance().getCookie(origin) ?: throw CarError(context.getString(R.string.car_sign_in))
   val connection = URL("$origin/api/v1$path").openConnection() as HttpURLConnection
   try {
     // A signed-out phone is redirected to the website: never follow with the cookie.
@@ -78,12 +76,12 @@ private fun requestOnce(context: Context, path: String, contentType: String?, bo
     }
     return when (val code = connection.responseCode) {
       in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
-      in 300..399, 401 -> throw CarError(SIGN_IN)
+      in 300..399, 401 -> throw CarError(context.getString(R.string.car_sign_in))
       else -> {
         // The server says why, e.g. which limit a 429 is about.
         val reason = runCatching { JSONObject(connection.errorStream.bufferedReader().use { it.readText() }).optString("message") }.getOrNull().orEmpty()
         Log.w("CloudroomCar", "HTTP $code for ${if (body == null) "GET" else "POST"} $path: $reason")
-        throw CarError("Cloudroom-Fehler (HTTP $code)" + if (reason.isEmpty()) "" else ": ${reason.take(120)}")
+        throw CarError(context.getString(R.string.car_http_error, code) + if (reason.isEmpty()) "" else ": ${reason.take(120)}")
       }
     }
   } finally {
@@ -111,7 +109,7 @@ fun loadThreads(context: Context, keep: String? = null): List<CarThread> {
         display == "idle" -> Status.READY
         else -> Status.WORKING
       }
-      CarThread(it.getString("id"), shortTitle(it), status, it.optLong("latestAttentionAt"), it.optString("projectId"))
+      CarThread(it.getString("id"), shortTitle(context, it), status, it.optLong("latestAttentionAt"), it.optString("projectId"))
     }
     .sortedWith(compareBy<CarThread> { it.status }.thenByDescending { it.attentionAt })
 }
@@ -123,11 +121,11 @@ fun loadProjects(context: Context): Map<String, String> {
 }
 
 /** Titles cut from a first prompt can be markup (`<wake …>`): a date says more than that. */
-private fun shortTitle(thread: JSONObject): String {
+private fun shortTitle(context: Context, thread: JSONObject): String {
   val title = listOf("title", "titleFallback")
     .firstNotNullOfOrNull { key -> if (thread.isNull(key)) null else thread.optString(key).trim().ifEmpty { null } }
   if (title != null && !title.startsWith("<")) return title
-  return "Thread " + SimpleDateFormat("dd.MM. HH:mm", Locale.GERMANY).format(Date(thread.optLong("createdAt")))
+  return "Thread " + SimpleDateFormat(context.getString(R.string.car_date), Locale.getDefault()).format(Date(thread.optLong("createdAt")))
 }
 
 /** The agent's last answer as plain text, or null when there is none yet. */

@@ -43,7 +43,7 @@ fun showWidgets(context: Context, threads: List<CarThread>, failure: String?) {
     val thread = threads.getOrNull(index)
     views.setViewVisibility(row, if (thread != null || index == 0) View.VISIBLE else View.INVISIBLE)
     views.setImageViewResource(icon, thread?.status?.icon ?: R.drawable.car_error)
-    views.setTextViewText(text, thread?.title ?: failure ?: "Keine Threads")
+    views.setTextViewText(text, thread?.title ?: failure ?: context.getString(R.string.car_no_threads))
   }
   val refresh = Intent(context, CloudroomWidget::class.java)
     .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)

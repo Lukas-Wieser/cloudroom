@@ -42,6 +42,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The thread id of a call that starts a new thread. */
 const val NEW_THREAD = "new"
 
+// What is said in a call, in either language.
+private val YES_WORDS = Regex("^\\W*(ja|senden|sende|yes|yeah|send)\\b")
+private val NO_WORDS = Regex("\\b(nicht|not|don't)\\b")
+private val HANG_UP_WORDS = Regex("auflegen|hang up")
+
 /**
  * A "phone call" with one thread: the agent's last answer is spoken, you answer by voice, it is read back, and only
  * after "ja" it is sent; then the call waits for the agent's reply. Say "auflegen" or hang up to end.
@@ -79,7 +84,7 @@ class CallService : Service() {
 
   private fun foreground(title: String) {
     getSystemService(NotificationManager::class.java)
-      .createNotificationChannel(NotificationChannel("call", "Anruf", NotificationManager.IMPORTANCE_DEFAULT))
+      .createNotificationChannel(NotificationChannel("call", getString(R.string.car_call_channel), NotificationManager.IMPORTANCE_DEFAULT))
     val hangUp = PendingIntent.getService(this, 0, Intent(this, CallService::class.java).setAction(HANG_UP), PendingIntent.FLAG_IMMUTABLE)
     val builder = Notification.Builder(this, "call").setSmallIcon(R.drawable.car_working).setContentTitle(title)
     if (android.os.Build.VERSION.SDK_INT >= 31) {
@@ -118,44 +123,44 @@ class CallService : Service() {
 
   private suspend fun CoroutineScope.converse(id: String, title: String) {
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-      return say("Bitte erlaube Cloudroom am Handy das Mikrofon.")
+      return say(getString(R.string.car_call_allow_mic))
     }
     val isNew = id == NEW_THREAD
     var silent = 0
     var answer = if (isNew) null else runCatching { io { loadOutput(applicationContext, id) } }.getOrNull()
-    say(if (isNew) "Neuer Thread. Was soll der Agent tun?" else "$title. ${answer?.take(400) ?: "Noch keine Antwort."} Was soll ich dem Agenten sagen?")
+    say(if (isNew) getString(R.string.car_call_new) else getString(R.string.car_call_open, title, answer?.take(400) ?: (getString(R.string.car_no_answer) + ".")))
     while (silent < 2) {
       ensureActive()
       val heard = listen()
       if (heard == null) {
         silent++
-        if (silent < 2) say("Ich habe nichts gehört.")
+        if (silent < 2) say(getString(R.string.car_call_silence))
         continue
       }
       silent = 0
-      if (heard.lowercase().contains("auflegen")) break
-      say("Verstanden: $heard. Soll ich das senden?")
+      if (HANG_UP_WORDS.containsMatchIn(heard.lowercase())) break
+      say(getString(R.string.car_call_confirm, heard))
       val yes = listen()?.lowercase().orEmpty()
-      if (!Regex("^\\W*(ja|senden|sende)\\b").containsMatchIn(yes) || yes.contains("nicht")) {
-        say("Nicht gesendet. Was soll ich sagen?")
+      if (!YES_WORDS.containsMatchIn(yes) || NO_WORDS.containsMatchIn(yes)) {
+        say(getString(R.string.car_call_not_sent))
         continue
       }
       try {
         io { if (isNew) createThread(applicationContext, heard) else sendMessage(applicationContext, id, heard) }
       } catch (error: CarError) {
-        say(error.message ?: "Nicht gesendet")
+        say(error.message ?: getString(R.string.car_not_sent))
         continue
       }
       if (isNew) {
-        say("Der neue Thread ist gestartet.")
+        say(getString(R.string.car_call_started))
         break
       }
-      say("Gesendet. Ich warte auf den Agenten.")
+      say(getString(R.string.car_call_waiting))
       answer = awaitAnswer(id, answer)
-      say(answer?.take(600)?.let { "$it Noch etwas?" } ?: "Der Agent arbeitet noch. Ruf später wieder an.")
+      say(answer?.take(600)?.let { getString(R.string.car_call_more, it) } ?: getString(R.string.car_call_busy))
       if (answer == null) break
     }
-    say("Bis später.")
+    say(getString(R.string.car_call_bye))
   }
 
   /** The reply once the thread has stopped working, or null after three minutes. */

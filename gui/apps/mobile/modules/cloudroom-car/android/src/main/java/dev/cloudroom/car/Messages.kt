@@ -24,25 +24,25 @@ private const val TEXT = "text"
 fun notifyAnswer(context: Context, thread: CarThread) {
   val manager = NotificationManagerCompat.from(context)
   if (!carSettings(context).getBoolean(NOTIFY, true) || !manager.areNotificationsEnabled()) return
-  val text = runCatching { loadOutput(context, thread.id) }.getOrNull()?.take(500) ?: thread.status.label
+  val text = runCatching { loadOutput(context, thread.id) }.getOrNull()?.take(500) ?: context.getString(thread.status.label)
   context.getSystemService(NotificationManager::class.java)
-    .createNotificationChannel(NotificationChannel(CHANNEL, "Antworten der Agenten", NotificationManager.IMPORTANCE_HIGH))
+    .createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.car_channel_answers), NotificationManager.IMPORTANCE_HIGH))
   val agent = Person.Builder().setName(thread.title).setKey(thread.id).build()
   fun intent(action: String, flags: Int) = PendingIntent.getBroadcast(
     context, thread.id.hashCode(),
     Intent(context, MessageReceiver::class.java).setAction(action).setData(Uri.parse("cloudroom:${thread.id}")),
     flags or PendingIntent.FLAG_UPDATE_CURRENT,
   )
-  val reply = NotificationCompat.Action.Builder(R.drawable.car_call, "Antworten", intent(REPLY, PendingIntent.FLAG_MUTABLE))
-    .addRemoteInput(RemoteInput.Builder(TEXT).setLabel("Antwort").build())
+  val reply = NotificationCompat.Action.Builder(R.drawable.car_call, context.getString(R.string.car_reply), intent(REPLY, PendingIntent.FLAG_MUTABLE))
+    .addRemoteInput(RemoteInput.Builder(TEXT).setLabel(context.getString(R.string.car_reply_label)).build())
     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build()
-  val read = NotificationCompat.Action.Builder(R.drawable.car_ready, "Gelesen", intent(READ, PendingIntent.FLAG_IMMUTABLE))
+  val read = NotificationCompat.Action.Builder(R.drawable.car_ready, context.getString(R.string.car_read), intent(READ, PendingIntent.FLAG_IMMUTABLE))
     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
   val notification = NotificationCompat.Builder(context, CHANNEL)
     .setSmallIcon(R.drawable.car_ready)
     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
     .setStyle(
-      NotificationCompat.MessagingStyle(Person.Builder().setName("Ich").setKey("me").build())
+      NotificationCompat.MessagingStyle(Person.Builder().setName(context.getString(R.string.car_me)).setKey("me").build())
         .addMessage(text, System.currentTimeMillis(), agent),
     )
     .addInvisibleAction(reply)

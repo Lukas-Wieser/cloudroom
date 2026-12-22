@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Cloudroom as a "media app", the only way into the card beside navigation: a thread is a track. Play reads the
- * agent's last answer aloud, next and previous switch threads, and "Agent stoppen" (pressed twice) stops it.
+ * agent's last answer aloud, next and previous switch threads, and getString(R.string.car_stop_agent) (pressed twice) stops it.
  * Spoken replies need the car's microphone, which only the full screen car app gets.
  */
 class CloudroomMediaService : MediaBrowserServiceCompat() {
@@ -79,10 +79,10 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
               MediaItem.FLAG_PLAYABLE,
             )
             listOfNotNull(
-              director?.let { item(DIRECTOR, "Director anrufen", R.drawable.car_director) },
-              item(NEW_THREAD, "Neuer Thread", R.drawable.car_new),
-              item(LAYOUT, if (list) "Als Kacheln" else "Als Liste", R.drawable.car_layout),
-            ) + threads.map { item(it.id, it.title, it.status.icon, it.status.label) }
+              director?.let { item(DIRECTOR, getString(R.string.car_call_director), R.drawable.car_director) },
+              item(NEW_THREAD, getString(R.string.car_new_thread), R.drawable.car_new),
+              item(LAYOUT, getString(if (list) R.string.car_as_tiles else R.string.car_as_list), R.drawable.car_layout),
+            ) + threads.map { item(it.id, it.title, it.status.icon, getString(it.status.label)) }
           }.orEmpty().toMutableList(),
         )
       }
@@ -93,7 +93,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     val result = runCatching { loadThreads(applicationContext) }
     main.execute {
       val next = result.getOrNull() ?: emptyList()
-      val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: "Threads nicht lesbar" }
+      val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: getString(R.string.car_unreadable) }
       if (next == threads && error == failure) return@execute
       // A thread that finished or now asks for something becomes a message.
       val before = threads.associate { it.id to it.status }
@@ -114,7 +114,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     val thread = current
     val metadata = MediaMetadataCompat.Builder()
       .putString(MediaMetadataCompat.METADATA_KEY_TITLE, thread?.title ?: "Cloudroom")
-      .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, thread?.status?.label ?: failure ?: "Keine Threads")
+      .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, thread?.status?.let { getString(it.label) } ?: failure ?: getString(R.string.car_no_threads))
     if (thread != null) metadata.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bitmap(thread.status.icon))
     session.setMetadata(metadata.build())
 
@@ -125,8 +125,8 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
           PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID,
       )
       .setState(if (speaking) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
-    if (thread != null) state.addCustomAction("call", "Director anrufen", R.drawable.car_call)
-    if (thread?.status == Status.WORKING) state.addCustomAction("stop", "Agent stoppen", R.drawable.car_stop)
+    if (thread != null) state.addCustomAction("call", getString(R.string.car_call_director), R.drawable.car_call)
+    if (thread?.status == Status.WORKING) state.addCustomAction("stop", getString(R.string.car_stop_agent), R.drawable.car_stop)
     session.setPlaybackState(state.build())
   }
 
@@ -139,7 +139,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   }
 
   private fun readAloud() {
-    val thread = current ?: return speaker.say(failure ?: "Keine Threads")
+    val thread = current ?: return speaker.say(failure ?: getString(R.string.car_no_threads))
     val press = ++request
     speaking = true
     publish()
@@ -148,8 +148,8 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       main.execute {
         if (press != request) return@execute
         val answer = result.getOrNull()?.take(600)
-          ?: (result.exceptionOrNull() as? CarError)?.message ?: "Noch keine Antwort"
-        speaker.say("${thread.title}. ${thread.status.label}. $answer")
+          ?: (result.exceptionOrNull() as? CarError)?.message ?: getString(R.string.car_no_answer)
+        speaker.say("${thread.title}. ${getString(thread.status.label)}. $answer")
       }
     }
   }
@@ -174,14 +174,14 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     // A knob slips easily: the first press only asks.
     if (SystemClock.elapsedRealtime() > stopArmedUntil) {
       stopArmedUntil = SystemClock.elapsedRealtime() + 6_000
-      speaker.say("Zum Stoppen nochmal drücken")
+      speaker.say(getString(R.string.car_stop_again))
       return
     }
     stopArmedUntil = 0
     io.execute {
       val result = runCatching { stopThread(applicationContext, thread.id) }
       main.execute {
-        val text = if (result.isSuccess) "Agent gestoppt" else (result.exceptionOrNull() as? CarError)?.message ?: "Nicht gestoppt"
+        val text = if (result.isSuccess) getString(R.string.car_stopped) else (result.exceptionOrNull() as? CarError)?.message ?: getString(R.string.car_not_stopped)
         speaker.say(text)
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
       }
@@ -222,7 +222,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       if (mediaId == DIRECTOR) return callDirector()
       if (mediaId == NEW_THREAD) {
         publish()
-        return CallService.start(this@CloudroomMediaService, CarThread(NEW_THREAD, "Neuer Thread", Status.READY, 0))
+        return CallService.start(this@CloudroomMediaService, CarThread(NEW_THREAD, getString(R.string.car_new_thread), Status.READY, 0))
       }
       currentId = mediaId
       readAloud()

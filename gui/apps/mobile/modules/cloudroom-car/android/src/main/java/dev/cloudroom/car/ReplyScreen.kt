@@ -23,7 +23,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 
 /**
- * Records a reply with the car's microphone, shows what was understood, and sends it only after "Senden".
+ * Records a reply with the car's microphone, shows what was understood, and sends it only after carContext.getString(R.string.car_send).
  * The car allows five screens per task, so there is no "again" button: going back and replying does the same.
  */
 /** With no `thread`, what is said starts a new one. */
@@ -39,10 +39,10 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
   init {
     lifecycle.addObserver(this)
     when {
-      carContext.carAppApiLevel < 5 -> fail("Dieses Auto unterstützt keine Aufnahme")
+      carContext.carAppApiLevel < 5 -> fail(carContext.getString(R.string.car_no_recording))
       carContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> record()
       else -> carContext.requestPermissions(listOf(Manifest.permission.RECORD_AUDIO)) { granted, _ ->
-        if (granted.isNotEmpty()) record() else fail("Mikrofon nicht erlaubt")
+        if (granted.isNotEmpty()) record() else fail(carContext.getString(R.string.car_mic_denied))
         invalidate()
       }
     }
@@ -73,7 +73,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
           .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
           .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS) cancelled = true }
           .build()
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw CarError("Mikrofon ist belegt")
+        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) throw CarError(carContext.getString(R.string.car_mic_busy))
         val pcm = ByteArrayOutputStream()
         val record = CarAudioRecord.create(carContext)
         try {
@@ -83,22 +83,22 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
           record.stopRecording()
           audio.abandonAudioFocusRequest(focus)
         }
-        if (cancelled) return@execute onMain { fail("Aufnahme abgebrochen") }
+        if (cancelled) return@execute onMain { fail(carContext.getString(R.string.car_cancelled)) }
         onMain { step = Step.TRANSCRIBING }
         val context = carContext.applicationContext
         val samples = pcm.toByteArray()
         val rate = CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE
         val heard = runBlocking { understand(context, samples, rate) }
         onMain {
-          if (heard == null) fail("Nichts verstanden") else { step = Step.CONFIRM; text = heard }
+          if (heard == null) fail(carContext.getString(R.string.car_nothing_heard)) else { step = Step.CONFIRM; text = heard }
         }
       } catch (error: Exception) {
-        onMain { fail((error as? CarError)?.message ?: "Aufnahme fehlgeschlagen") }
+        onMain { fail((error as? CarError)?.message ?: carContext.getString(R.string.car_record_failed)) }
       }
     }
   }
 
-  /** Until "Fertig", two seconds of quiet after speech, the car closing the microphone, or one minute. */
+  /** Until carContext.getString(R.string.car_done), two seconds of quiet after speech, the car closing the microphone, or one minute. */
   private fun capture(record: CarAudioRecord, pcm: ByteArrayOutputStream) {
     val buffer = ByteArray(CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE)
     val bytesPerSecond = CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE * 2
@@ -125,32 +125,32 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
       ContextCompat.getMainExecutor(carContext).execute {
         val error = result.exceptionOrNull()
         if (error == null) {
-          CarToast.makeText(carContext, "Gesendet", CarToast.LENGTH_SHORT).show()
+          CarToast.makeText(carContext, carContext.getString(R.string.car_sent), CarToast.LENGTH_SHORT).show()
           screenManager.pop()
         } else {
           sending = false
-          CarToast.makeText(carContext, (error as? CarError)?.message ?: "Nicht gesendet", CarToast.LENGTH_LONG).show()
+          CarToast.makeText(carContext, (error as? CarError)?.message ?: carContext.getString(R.string.car_not_sent), CarToast.LENGTH_LONG).show()
         }
       }
     }
   }
 
   override fun onGetTemplate(): Template {
-    val header = Header.Builder().setTitle(thread?.title ?: "Neuer Thread").setStartHeaderAction(Action.BACK).build()
+    val header = Header.Builder().setTitle(thread?.title ?: carContext.getString(R.string.car_new_thread)).setStartHeaderAction(Action.BACK).build()
     val message = when (step) {
-      Step.PERMISSION -> "Bitte das Mikrofon am Handy erlauben"
-      Step.RECORDING -> "Ich höre zu …"
-      Step.TRANSCRIBING -> "Wird verstanden"
+      Step.PERMISSION -> carContext.getString(R.string.car_allow_mic)
+      Step.RECORDING -> carContext.getString(R.string.car_listening)
+      Step.TRANSCRIBING -> carContext.getString(R.string.car_transcribing)
       Step.CONFIRM -> "„$text“"
       Step.FAILED -> text
     }
     val template = MessageTemplate.Builder(message).setHeader(header)
     when (step) {
       Step.TRANSCRIBING -> template.setLoading(true)
-      Step.RECORDING -> template.addAction(Action.Builder().setTitle("Fertig").setOnClickListener { finished = true }.build())
+      Step.RECORDING -> template.addAction(Action.Builder().setTitle(carContext.getString(R.string.car_done)).setOnClickListener { finished = true }.build())
       Step.CONFIRM -> {
-        template.addAction(Action.Builder().setTitle("Senden").setOnClickListener { send() }.build())
-        template.addAction(Action.Builder().setTitle("Verwerfen").setOnClickListener { screenManager.pop() }.build())
+        template.addAction(Action.Builder().setTitle(carContext.getString(R.string.car_send)).setOnClickListener { send() }.build())
+        template.addAction(Action.Builder().setTitle(carContext.getString(R.string.car_discard)).setOnClickListener { screenManager.pop() }.build())
       }
       else -> {}
     }

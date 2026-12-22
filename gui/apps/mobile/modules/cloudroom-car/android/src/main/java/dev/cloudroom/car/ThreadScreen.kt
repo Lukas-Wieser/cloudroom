@@ -27,7 +27,7 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
     io.execute {
       val result = runCatching { loadOutput(carContext.applicationContext, thread.id) }
       ContextCompat.getMainExecutor(carContext).execute {
-        body = result.getOrNull()?.take(500) ?: (result.exceptionOrNull() as? CarError)?.message ?: "Noch keine Antwort"
+        body = result.getOrNull()?.take(500) ?: (result.exceptionOrNull() as? CarError)?.message ?: carContext.getString(R.string.car_no_answer)
         invalidate()
       }
     }
@@ -43,7 +43,7 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
 
   override fun onGetTemplate(): Template {
     val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK)
-    val text = body ?: return MessageTemplate.Builder(thread.status.label).setHeader(header.build()).setLoading(true).build()
+    val text = body ?: return MessageTemplate.Builder(carContext.getString(thread.status.label)).setHeader(header.build()).setLoading(true).build()
     header.addEndHeaderAction(
       Action.Builder().setIcon(carContext.icon(R.drawable.car_play)).setOnClickListener {
         (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text)
@@ -52,13 +52,13 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
     return MessageTemplate.Builder(text)
       .setHeader(header.build())
       .addAction(
-        Action.Builder().setTitle("Antworten").setOnClickListener {
+        Action.Builder().setTitle(carContext.getString(R.string.car_reply)).setOnClickListener {
           speaker?.stop()
           screenManager.push(ReplyScreen(carContext, thread))
         }.build(),
       )
       .addAction(
-        Action.Builder().setTitle("Anrufen").setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener {
+        Action.Builder().setTitle(carContext.getString(R.string.car_call_action)).setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener {
           speaker?.stop()
           CallService.start(carContext, thread)
           screenManager.push(CallScreen(carContext, thread.title))
