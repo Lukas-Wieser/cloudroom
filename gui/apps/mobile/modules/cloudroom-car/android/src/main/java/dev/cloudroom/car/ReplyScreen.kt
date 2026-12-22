@@ -126,6 +126,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
         val error = result.exceptionOrNull()
         if (error == null) {
           CarToast.makeText(carContext, carContext.getString(R.string.car_sent), CarToast.LENGTH_SHORT).show()
+          setResult(true)
           screenManager.pop()
         } else {
           sending = false

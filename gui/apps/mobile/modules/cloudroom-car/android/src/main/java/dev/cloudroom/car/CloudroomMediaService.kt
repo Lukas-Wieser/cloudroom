@@ -1,5 +1,6 @@
 package dev.cloudroom.car
 
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Bundle
@@ -36,9 +37,15 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   private val current get() = threads.firstOrNull { it.id == currentId } ?: threads.firstOrNull()
   private val settings by lazy { carSettings(this) }
   private val main by lazy { ContextCompat.getMainExecutor(this) }
+  // The car settings switch the layout too: the car has to load the list again. Kept in a field, as
+  // SharedPreferences holds its listeners weakly.
+  private val layoutChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+    if (key == AS_LIST) notifyChildrenChanged("threads")
+  }
 
   override fun onCreate() {
     super.onCreate()
+    settings.registerOnSharedPreferenceChangeListener(layoutChanged)
     speaker = Speaker(this) { main.execute { speaking = false; publish() } }
     session = MediaSessionCompat(this, "Cloudroom")
     session.setCallback(callback)
@@ -51,6 +58,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   }
 
   override fun onDestroy() {
+    settings.unregisterOnSharedPreferenceChangeListener(layoutChanged)
     poller?.shutdownNow()
     speaker.close()
     session.release()

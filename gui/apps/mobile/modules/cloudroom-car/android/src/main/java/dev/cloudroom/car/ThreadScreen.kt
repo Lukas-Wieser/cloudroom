@@ -1,5 +1,7 @@
 package dev.cloudroom.car
 
+import android.os.Handler
+import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
@@ -16,24 +18,27 @@ import androidx.lifecycle.LifecycleOwner
  */
 class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext), DefaultLifecycleObserver {
   private var body: String? = null
+  private var status = thread.status
   private var speaker: Speaker? = null
+  private var visible = false
+  private var loading = false
+  /** Set once a reply went out: what was shown before it, until the agent has answered. */
+  private var waitingSince: String? = null
+  private val main = Handler(Looper.getMainLooper())
+  private val refresh = Runnable { load() }
 
   init {
     lifecycle.addObserver(this)
   }
 
-  /** Also after a reply, so that its answer shows up here. */
   override fun onStart(owner: LifecycleOwner) {
-    io.execute {
-      val result = runCatching { loadOutput(carContext.applicationContext, thread.id) }
-      ContextCompat.getMainExecutor(carContext).execute {
-        body = result.getOrNull()?.take(500) ?: (result.exceptionOrNull() as? CarError)?.message ?: carContext.getString(R.string.car_no_answer)
-        invalidate()
-      }
-    }
+    visible = true
+    load()
   }
 
   override fun onStop(owner: LifecycleOwner) {
+    visible = false
+    main.removeCallbacks(refresh)
     speaker?.stop()
   }
 
@@ -41,12 +46,50 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
     speaker?.close()
   }
 
+  /** Every few seconds while on screen. A new answer to a reply is read aloud. */
+  private fun load() {
+    if (loading) return
+    loading = true
+    val context = carContext.applicationContext
+    io.execute {
+      val now = runCatching { loadThreads(context, thread.id).firstOrNull { it.id == thread.id }?.status }.getOrNull()
+      val result = runCatching { loadOutput(context, thread.id) }
+      ContextCompat.getMainExecutor(carContext).execute {
+        loading = false
+        val text = result.getOrNull()?.take(500)
+          ?: (result.exceptionOrNull() as? CarError)?.message ?: carContext.getString(R.string.car_no_answer)
+        if (now != null) status = now
+        val before = waitingSince
+        // Right after sending, the thread may not count as working yet: the answer has to differ too.
+        val answered = before != null && result.isSuccess && now != null && now != Status.WORKING &&
+          (text != before || now == Status.WAITING)
+        if (answered) waitingSince = null
+        if (waitingSince == null && (text != body || answered)) {
+          body = text
+          invalidate()
+          if (answered && visible) say(text)
+        }
+        main.removeCallbacks(refresh)
+        if (visible) main.postDelayed(refresh, 4_000)
+      }
+    }
+  }
+
+  private fun say(text: String) {
+    (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text)
+  }
+
   override fun onGetTemplate(): Template {
     val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK)
-    val text = body ?: return MessageTemplate.Builder(carContext.getString(thread.status.label)).setHeader(header.build()).setLoading(true).build()
+    val text = body
+    // A loading screen until the answer: what follows it does not count against the car's limit of screens.
+    if (text == null || waitingSince != null) {
+      val waiting = if (waitingSince == null) thread.status.label else R.string.car_waiting_answer
+      return MessageTemplate.Builder(carContext.getString(waiting)).setHeader(header.build()).setLoading(true).build()
+    }
     header.addEndHeaderAction(
       Action.Builder().setIcon(carContext.icon(R.drawable.car_play)).setOnClickListener {
-        (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text)
+        say(text)
       }.build(),
     )
     return MessageTemplate.Builder(text)
@@ -54,7 +97,7 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
       .addAction(
         Action.Builder().setTitle(carContext.getString(R.string.car_reply)).setOnClickListener {
           speaker?.stop()
-          screenManager.push(ReplyScreen(carContext, thread))
+          screenManager.pushForResult(ReplyScreen(carContext, thread)) { sent -> if (sent == true) waitingSince = text }
         }.build(),
       )
       .addAction(

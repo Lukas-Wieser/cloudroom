@@ -66,4 +66,5 @@
   <string name="car_model_loading">Downloading: %1$d %%</string>
   <string name="car_model_failed">Download stopped, switch on again</string>
   <string name="car_model_size">Downloads %1$d MB when switched on</string>
+  <string name="car_waiting_answer">Sent. The agent is working …</string>
 </resources>
