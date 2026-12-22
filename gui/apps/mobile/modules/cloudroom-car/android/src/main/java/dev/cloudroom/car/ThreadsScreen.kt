@@ -27,6 +27,7 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
   private var poller: ScheduledExecutorService? = null
   private var threads: List<CarThread>? = null
   private var failure: String? = null
+  private var missed = 0
 
   init {
     lifecycle.addObserver(this)
@@ -38,6 +39,11 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
       executor.scheduleWithFixedDelay({
         val result = runCatching { loadThreads(carContext.applicationContext) }
         main.post {
+          // Stopped meanwhile: the interrupted request's error says nothing about the server.
+          if (poller !== executor) return@post
+          // One missed poll keeps what is shown (the list or the loading sign), the second one in a row is an error.
+          missed = if ((result.exceptionOrNull() as? CarError)?.passing == true) missed + 1 else 0
+          if (missed == 1) return@post
           val next = result.getOrNull()
           val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: "Threads nicht lesbar" }
           if (next != threads || error != failure) {

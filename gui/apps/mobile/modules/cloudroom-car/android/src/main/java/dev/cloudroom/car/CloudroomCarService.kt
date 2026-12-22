@@ -16,7 +16,7 @@ class CloudroomCarService : CarAppService() {
 
   override fun onCreateSession(): Session = object : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
-      registerPlayer(carContext)
+      registerPlayer(carContext, lifecycle)
       return ThreadsScreen(carContext)
     }
 

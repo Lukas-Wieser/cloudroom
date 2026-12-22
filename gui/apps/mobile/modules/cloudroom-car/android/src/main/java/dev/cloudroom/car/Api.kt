@@ -2,10 +2,14 @@ package dev.cloudroom.car
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
 import android.webkit.CookieManager
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,45 +30,59 @@ enum class Status(val label: String, val icon: Int) {
 
 data class CarThread(val id: String, val title: String, val status: Status, val attentionAt: Long)
 
-/** A failure with a short text the car can show. */
-class CarError(message: String) : IOException(message)
+/** A failure with a short text the car can show. [passing]: only the connection failed, the next try may work. */
+class CarError(message: String, val passing: Boolean = false) : IOException(message)
 
 private const val SIGN_IN = "Bitte Cloudroom am Handy öffnen und anmelden"
 
-/** One request to the server the phone app shows, signed in with the WebView's own cookie. */
+/**
+ * One request to the server the phone app shows, signed in with the WebView's own cookie. Opened from the car with the
+ * phone app closed, the first connection can fail: reads are tried again for a few seconds, a POST never is.
+ */
 private fun request(context: Context, path: String, contentType: String? = null, body: ByteArray? = null, timeout: Int = 10_000): String {
+  val giveUp = SystemClock.elapsedRealtime() + if (body == null) 8_000 else 0
+  while (true) {
+    try {
+      return requestOnce(context, path, contentType, body, timeout)
+    } catch (error: CarError) {
+      throw error
+    } catch (error: IOException) {
+      Log.w("CloudroomCar", "request failed: ${error.javaClass.simpleName}: ${error.message}")
+      // Interrupted: the screen was closed, nobody waits for the answer.
+      val closed = error is InterruptedIOException && error !is SocketTimeoutException
+      if (closed || SystemClock.elapsedRealtime() >= giveUp) throw CarError("Cloudroom nicht erreichbar", passing = true)
+      Thread.sleep(1_000)
+    }
+  }
+}
+
+private fun requestOnce(context: Context, path: String, contentType: String?, body: ByteArray?, timeout: Int): String {
   val info = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA)
   val origin = info.metaData?.getString("dev.cloudroom.APP_ORIGIN") ?: throw CarError("App-Adresse fehlt")
   val cookie = CookieManager.getInstance().getCookie(origin) ?: throw CarError(SIGN_IN)
+  val connection = URL("$origin/api/v1$path").openConnection() as HttpURLConnection
   try {
-    val connection = URL("$origin/api/v1$path").openConnection() as HttpURLConnection
-    try {
-      // A signed-out phone is redirected to the website: never follow with the cookie.
-      connection.instanceFollowRedirects = false
-      connection.connectTimeout = 10_000
-      connection.readTimeout = timeout
-      connection.setRequestProperty("Cookie", cookie)
-      connection.setRequestProperty("Accept", "application/json")
-      if (body != null) {
-        connection.requestMethod = "POST"
-        connection.doOutput = true
-        connection.setRequestProperty("Origin", origin)
-        connection.setRequestProperty("Content-Type", contentType)
-        connection.setFixedLengthStreamingMode(body.size)
-        connection.outputStream.use { it.write(body) }
-      }
-      return when (val code = connection.responseCode) {
-        in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
-        in 300..399, 401 -> throw CarError(SIGN_IN)
-        else -> throw CarError("Cloudroom-Fehler (HTTP $code)")
-      }
-    } finally {
-      connection.disconnect()
+    // A signed-out phone is redirected to the website: never follow with the cookie.
+    connection.instanceFollowRedirects = false
+    connection.connectTimeout = 10_000
+    connection.readTimeout = timeout
+    connection.setRequestProperty("Cookie", cookie)
+    connection.setRequestProperty("Accept", "application/json")
+    if (body != null) {
+      connection.requestMethod = "POST"
+      connection.doOutput = true
+      connection.setRequestProperty("Origin", origin)
+      connection.setRequestProperty("Content-Type", contentType)
+      connection.setFixedLengthStreamingMode(body.size)
+      connection.outputStream.use { it.write(body) }
     }
-  } catch (error: CarError) {
-    throw error
-  } catch (error: IOException) {
-    throw CarError("Cloudroom nicht erreichbar")
+    return when (val code = connection.responseCode) {
+      in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
+      in 300..399, 401 -> throw CarError(SIGN_IN)
+      else -> throw CarError("Cloudroom-Fehler (HTTP $code)")
+    }
+  } finally {
+    connection.disconnect()
   }
 }
 

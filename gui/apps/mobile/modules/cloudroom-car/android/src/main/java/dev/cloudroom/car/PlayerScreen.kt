@@ -9,9 +9,12 @@ import androidx.car.app.media.model.MediaPlaybackTemplate
 import androidx.car.app.model.Action
 import androidx.car.app.model.Header
 import androidx.car.app.model.Template
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 
-/** Tells the car which media session is this app's, so the player and the card beside navigation show it. */
-fun registerPlayer(carContext: CarContext) {
+/** Tells the car which media session is this app's, so the player and the card beside navigation show it. [session]'s end lets the service stop. */
+fun registerPlayer(carContext: CarContext, session: Lifecycle) {
   var browser: MediaBrowserCompat? = null
   browser = MediaBrowserCompat(
     carContext.applicationContext,
@@ -26,6 +29,9 @@ fun registerPlayer(carContext: CarContext) {
     },
     null,
   ).also { it.connect() }
+  session.addObserver(object : DefaultLifecycleObserver {
+    override fun onDestroy(owner: LifecycleOwner) = browser.disconnect()
+  })
 }
 
 /** The car draws title, status and buttons from the media session. */
