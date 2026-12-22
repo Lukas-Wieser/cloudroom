@@ -69,6 +69,7 @@ class CallService : Service() {
   override fun onDestroy() {
     scope.cancel()
     tts?.shutdown()
+    onEnd?.invoke()
   }
 
   private fun end() {
@@ -234,6 +235,13 @@ class CallService : Service() {
     private const val ID = "id"
     private const val TITLE = "title"
     private const val HANG_UP = "dev.cloudroom.car.HANG_UP"
+
+    /** Set by the car's call screen, to close it when the call is over. Main thread only. */
+    var onEnd: (() -> Unit)? = null
+
+    fun hangUp(context: Context) {
+      context.startService(Intent(context, CallService::class.java).setAction(HANG_UP))
+    }
 
     fun start(context: Context, thread: CarThread) {
       context.startForegroundService(Intent(context, CallService::class.java).putExtra(ID, thread.id).putExtra(TITLE, thread.title))

@@ -149,16 +149,30 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
 
   private fun threadList(current: State, project: String?): ListTemplate.Builder {
     val items = ItemList.Builder().setNoItemsMessage("Keine Threads")
+    // A row as well as the round button: the car's rotary knob does not always reach the button.
+    val director = current.director
+    if (project == DIRECTOR_TAB && director != null) {
+      items.addItem(Row.Builder().setTitle("Director anrufen").setImage(carContext.icon(R.drawable.car_director))
+        .setOnClickListener { call(director) }.build())
+    }
     val shown = if (project == DIRECTOR_TAB) listOfNotNull(current.director) else current.threads.filter { it.projectId == project }
-    shown.take(limit()).forEach { items.addItem(conversation(it, current.texts[it.id])) }
+    shown.take(limit() - 1).forEach { items.addItem(conversation(it, current.texts[it.id])) }
     val list = ListTemplate.Builder().setSingleList(items.build())
     current.director?.let { director ->
       list.addAction(
         Action.Builder().setIcon(carContext.icon(R.drawable.car_call)).setBackgroundColor(CarColor.BLUE)
-          .setOnClickListener { CallService.start(carContext, director) }.build(),
+          .setOnClickListener { call(director) }.build(),
       )
     }
-    return list
+    return list.addAction(settingsButton())
+  }
+
+  private fun settingsButton() = Action.Builder().setIcon(carContext.icon(R.drawable.car_settings)).setBackgroundColor(CarColor.SECONDARY)
+    .setOnClickListener { screenManager.push(SettingsScreen(carContext)) }.build()
+
+  private fun call(director: CarThread) {
+    CallService.start(carContext, director)
+    screenManager.push(CallScreen(carContext, director.title))
   }
 
   private fun projectList(current: State): ListTemplate {
@@ -171,7 +185,7 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
           reload()
         }.build())
     }
-    return ListTemplate.Builder().setSingleList(items.build()).build()
+    return ListTemplate.Builder().setSingleList(items.build()).addAction(settingsButton()).build()
   }
 
   private fun newThread() = MessageTemplate.Builder("Sag, was der Agent tun soll.")
@@ -234,4 +248,33 @@ private fun settingsList(carContext: CarContext): ListTemplate.Builder {
       .addItem(row("Medienansicht als Liste", AS_LIST, false))
       .build(),
   )
+}
+
+class SettingsScreen(carContext: CarContext) : Screen(carContext) {
+  override fun onGetTemplate(): Template = settingsList(carContext)
+    .setHeader(Header.Builder().setTitle("Einstellungen").setStartHeaderAction(Action.BACK).build())
+    .build()
+}
+
+/** Shown while a call runs: a head unit without the car's phone link has no call screen of its own. */
+class CallScreen(carContext: CarContext, private val name: String) : Screen(carContext), DefaultLifecycleObserver {
+  private val closed: () -> Unit = { finish() }
+
+  init {
+    CallService.onEnd = closed
+    lifecycle.addObserver(this)
+  }
+
+  override fun onDestroy(owner: LifecycleOwner) {
+    if (CallService.onEnd === closed) CallService.onEnd = null
+  }
+
+  override fun onGetTemplate(): Template = MessageTemplate.Builder("Gespräch läuft. Sprich nach der Ansage.")
+    .setHeader(Header.Builder().setTitle(name).setStartHeaderAction(Action.BACK).build())
+    .setIcon(carContext.icon(R.drawable.car_director))
+    .addAction(
+      Action.Builder().setTitle("Auflegen").setBackgroundColor(CarColor.RED)
+        .setOnClickListener { CallService.hangUp(carContext) }.build(),
+    )
+    .build()
 }
