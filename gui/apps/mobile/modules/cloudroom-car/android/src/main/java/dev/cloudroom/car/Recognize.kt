@@ -20,44 +20,64 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The phone's own speech recognition on an already recorded sentence (16 bit mono), so no Cloudroom voice clip is
- * used. Null when this phone cannot do it; the caller then asks Cloudroom.
+ * used. Null when nothing was understood.
  */
 @SuppressLint("NewApi", "MissingPermission")
 suspend fun recognize(context: Context, pcm: ByteArray, rate: Int): String? {
-  if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) return null
+  if (!phoneSpeechAvailable(context)) return null
+  val seconds = pcm.size / 2 / rate
+  val peak = (0 until pcm.size - 1 step 2).maxOfOrNull { kotlin.math.abs((pcm[it + 1].toInt() shl 8) or (pcm[it].toInt() and 0xff)) } ?: 0
+  Log.i("CloudroomCall", "recognizing $seconds s at $rate Hz, peak $peak")
   return withContext(Dispatchers.Main) {
     val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
     val (input, output) = ParcelFileDescriptor.createPipe()
     try {
-      withTimeoutOrNull(15_000) {
+      var partial: String? = null
+      withTimeoutOrNull((seconds + 15) * 1_000L) {
         suspendCancellableCoroutine<String?> { done ->
           fun finish(text: String?) { if (done.isActive) done.resume(text) }
           recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) =
-              finish(results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null })
+              finish(results.best() ?: partial)
             override fun onError(error: Int) {
               Log.w("CloudroomCall", "on-device recognition failed: $error")
-              finish(null)
+              finish(partial)
             }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+              partialResults?.best()?.let { partial = it }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
           })
           recognizer.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
               .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
               .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+              .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
               .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, input)
               .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
               .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
               .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate),
           )
           // A recognizer that never reads the pipe must not block anything.
-          kotlin.concurrent.thread { runCatching { ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(pcm) } } }
+          // At the speed it was spoken, with a second of quiet after it, as from a microphone: all at once, the
+          // recognizer reported "no speech".
+          kotlin.concurrent.thread {
+            runCatching {
+              ParcelFileDescriptor.AutoCloseOutputStream(output).use { out ->
+                val chunk = rate / 10 * 2
+                val audio = pcm + ByteArray(chunk * 10)
+                for (start in audio.indices step chunk) {
+                  out.write(audio, start, minOf(chunk, audio.size - start))
+                  Thread.sleep(100)
+                }
+              }
+            }
+          }
         }
       }
     } finally {
@@ -66,3 +86,13 @@ suspend fun recognize(context: Context, pcm: ByteArray, rate: Int): String? {
     }
   }
 }
+
+private fun Bundle.best() = getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()?.ifEmpty { null }
+
+fun phoneSpeechAvailable(context: Context) =
+  Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+/** What was said: by the phone when the setting says so (never costing a clip), else by Cloudroom. Off the main thread. */
+suspend fun understand(context: Context, pcm: ByteArray, rate: Int): String? =
+  if (carSettings(context).getBoolean(PHONE_SPEECH, true) && phoneSpeechAvailable(context)) recognize(context, pcm, rate)
+  else withContext(Dispatchers.IO) { transcribe(context, wav(pcm, rate)).ifEmpty { null } }

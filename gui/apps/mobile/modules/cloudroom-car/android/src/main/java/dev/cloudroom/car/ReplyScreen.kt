@@ -88,12 +88,9 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?, privat
         val context = carContext.applicationContext
         val samples = pcm.toByteArray()
         val rate = CarAudioRecord.AUDIO_CONTENT_SAMPLING_RATE
-        // The phone's recognition first, as in a call; Cloudroom's costs a voice clip.
-        val onPhone = carSettings(context).getBoolean(PHONE_SPEECH, true)
-        val heard = (if (onPhone) runBlocking { recognize(context, samples, rate) } else null)
-          ?: transcribe(context, wav(samples, rate))
+        val heard = runBlocking { understand(context, samples, rate) }
         onMain {
-          if (heard.isEmpty()) fail("Nichts verstanden") else { step = Step.CONFIRM; text = heard }
+          if (heard == null) fail("Nichts verstanden") else { step = Step.CONFIRM; text = heard }
         }
       } catch (error: Exception) {
         onMain { fail((error as? CarError)?.message ?: "Aufnahme fehlgeschlagen") }

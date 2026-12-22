@@ -229,9 +229,7 @@ class CallService : Service() {
       if (spoke) pcm.toByteArray() to rate else null
     } ?: return null
     val (samples, rate) = heard
-    val onPhone = carSettings(applicationContext).getBoolean(PHONE_SPEECH, true)
-    return (if (onPhone) recognize(applicationContext, samples, rate) else null)
-      ?: runCatching { io { transcribe(applicationContext, wav(samples, rate)) } }.getOrNull()?.ifEmpty { null }
+    return runCatching { understand(applicationContext, samples, rate) }.getOrNull()
   }
 
   companion object {
