@@ -3,18 +3,27 @@ package dev.cloudroom.car
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.CarColor
 import androidx.car.app.model.Header
-import androidx.car.app.model.ItemList
-import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 
-/** One thread: the agent's last answer, read aloud or answered by the car's assistant, and a call. */
-class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext) {
+/**
+ * One thread: the agent's last answer, a reply, a call, and reading it aloud. The reply is heard by the app itself,
+ * not by the car's assistant.
+ */
+class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext), DefaultLifecycleObserver {
   private var body: String? = null
+  private var speaker: Speaker? = null
 
   init {
+    lifecycle.addObserver(this)
+  }
+
+  /** Also after a reply, so that its answer shows up here. */
+  override fun onStart(owner: LifecycleOwner) {
     io.execute {
       val result = runCatching { loadOutput(carContext.applicationContext, thread.id) }
       ContextCompat.getMainExecutor(carContext).execute {
@@ -24,17 +33,37 @@ class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Scre
     }
   }
 
+  override fun onStop(owner: LifecycleOwner) {
+    speaker?.stop()
+  }
+
+  override fun onDestroy(owner: LifecycleOwner) {
+    speaker?.close()
+  }
+
   override fun onGetTemplate(): Template {
-    val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK).build()
-    val text = body ?: return ListTemplate.Builder().setHeader(header).setLoading(true).build()
-    val context = carContext.applicationContext
-    val call = Action.Builder().setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener {
-      CallService.start(carContext, thread)
-      screenManager.push(CallScreen(carContext, thread.title))
-    }.build()
-    val item = conversation(
-      carContext, thread.id, thread.title, thread.status.icon, "${thread.status.label}. $text", thread.attentionAt, true, call,
-    ) { sendMessage(context, thread.id, it) }
-    return ListTemplate.Builder().setHeader(header).setSingleList(ItemList.Builder().addItem(item).build()).build()
+    val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK)
+    val text = body ?: return MessageTemplate.Builder(thread.status.label).setHeader(header.build()).setLoading(true).build()
+    header.addEndHeaderAction(
+      Action.Builder().setIcon(carContext.icon(R.drawable.car_play)).setOnClickListener {
+        (speaker ?: Speaker(carContext.applicationContext).also { speaker = it }).say(text)
+      }.build(),
+    )
+    return MessageTemplate.Builder(text)
+      .setHeader(header.build())
+      .addAction(
+        Action.Builder().setTitle("Antworten").setOnClickListener {
+          speaker?.stop()
+          screenManager.push(ReplyScreen(carContext, thread))
+        }.build(),
+      )
+      .addAction(
+        Action.Builder().setTitle("Anrufen").setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener {
+          speaker?.stop()
+          CallService.start(carContext, thread)
+          screenManager.push(CallScreen(carContext, thread.title))
+        }.build(),
+      )
+      .build()
   }
 }

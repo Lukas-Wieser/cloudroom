@@ -42,6 +42,9 @@ object Whisper {
 
   fun ready(context: Context) = supported && carSettings(context).getBoolean(WHISPER, false) && complete(context)
 
+  fun state(context: Context) =
+    "Whisper on=${carSettings(context).getBoolean(WHISPER, false)} model=${complete(context)} ${status(context)}"
+
   fun status(context: Context): String {
     val have = parts.sumOf { part ->
       val done = File(folder(context), part.name)
@@ -61,7 +64,9 @@ object Whisper {
     kotlin.concurrent.thread {
       try {
         folder(context).mkdirs()
+        Log.i("CloudroomCall", "Whisper download: ${state(context)}")
         for (part in parts) if (!fetch(context, part)) break
+        Log.i("CloudroomCall", "Whisper download ended, model=${complete(context)}")
       } catch (error: Exception) {
         Log.w("CloudroomCall", "Whisper download failed", error)
         failed = error.message ?: "error"

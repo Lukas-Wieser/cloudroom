@@ -117,5 +117,6 @@ private suspend fun onPhone(context: Context, pcm: ByteArray, rate: Int): String
       Log.w("CloudroomCall", "Whisper failed", error)
     }
   }
+  Log.i("CloudroomCall", "Android's recognition, ${Whisper.state(context)}")
   return recognize(context, pcm, rate)
 }

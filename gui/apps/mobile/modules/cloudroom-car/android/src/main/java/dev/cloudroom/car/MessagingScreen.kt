@@ -65,6 +65,8 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
 
   // Polls only while the screen is visible.
   override fun onStart(owner: LifecycleOwner) {
+    // Resumes a model download that Android Auto's disconnecting cut off.
+    if (carSettings(carContext).getBoolean(WHISPER, false)) Whisper.download(carContext.applicationContext)
     poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
       executor.scheduleWithFixedDelay({ refresh(executor) }, 0, 10, TimeUnit.SECONDS)
     }
