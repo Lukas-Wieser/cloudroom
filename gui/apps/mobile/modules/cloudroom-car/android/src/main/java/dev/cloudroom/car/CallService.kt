@@ -162,7 +162,7 @@ class CallService : Service() {
     var result: String? = null
     while (result == null) {
       delay(4_000)
-      val status = runCatching { io { loadThreads(applicationContext) } }.getOrNull()?.firstOrNull { it.id == id }?.status
+      val status = runCatching { io { loadThreads(applicationContext, id) } }.getOrNull()?.firstOrNull { it.id == id }?.status
       if (status != null && status != Status.WORKING) {
         val output = runCatching { io { loadOutput(applicationContext, id) } }.getOrNull()
         if (output != before || status == Status.WAITING) result = output

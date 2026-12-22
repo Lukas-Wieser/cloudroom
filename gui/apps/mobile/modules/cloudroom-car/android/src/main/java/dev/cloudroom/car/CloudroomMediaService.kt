@@ -112,7 +112,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
           PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID,
       )
       .setState(if (speaking) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1f)
-    if (thread != null) state.addCustomAction("call", "Agent anrufen", R.drawable.car_call)
+    if (thread != null) state.addCustomAction("call", "Director anrufen", R.drawable.car_call)
     if (thread?.status == Status.WORKING) state.addCustomAction("stop", "Agent stoppen", R.drawable.car_stop)
     session.setPlaybackState(state.build())
   }
@@ -176,6 +176,20 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     }
   }
 
+  /** The handset button talks to the Director; without one, to the thread on the card. */
+  private fun callDirector() {
+    quiet()
+    publish()
+    val press = request
+    io.execute {
+      val director = loadDirector(applicationContext)
+      main.execute {
+        val thread = director ?: current
+        if (press == request && thread != null) CallService.start(this, thread)
+      }
+    }
+  }
+
   private val callback = object : MediaSessionCompat.Callback() {
     override fun onPlay() = readAloud()
     override fun onPause() {
@@ -196,11 +210,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     }
     override fun onCustomAction(action: String?, extras: Bundle?) {
       if (action == "stop") stopAgent()
-      if (action == "call") current?.let {
-        quiet()
-        publish()
-        CallService.start(this@CloudroomMediaService, it)
-      }
+      if (action == "call") callDirector()
     }
   }
 

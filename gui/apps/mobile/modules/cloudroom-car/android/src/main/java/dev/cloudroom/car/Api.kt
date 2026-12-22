@@ -86,10 +86,18 @@ private fun requestOnce(context: Context, path: String, contentType: String?, bo
   }
 }
 
-fun loadThreads(context: Context): List<CarThread> {
+/** The Director's thread, or null when the Director plugin is off or has no chat yet. */
+fun loadDirector(context: Context): CarThread? = runCatching {
+  val answer = request(context, "/plugins/director/rpc/get", "application/json", "null".toByteArray())
+  val view = JSONObject(answer).getJSONObject("result")
+  if (view.isNull("threadId")) null else CarThread(view.getString("threadId"), "Director", Status.READY, 0)
+}.onFailure { Log.w("CloudroomCar", "no Director: ${it.message}") }.getOrNull()
+
+/** [keep]: also list this thread when it is hidden, as the Director's is. */
+fun loadThreads(context: Context, keep: String? = null): List<CarThread> {
   val list = JSONArray(request(context, "/threads?archived=false"))
   return (0 until list.length()).map { list.getJSONObject(it) }
-    .filter { it.isNull("archivedAt") && it.isNull("deletedAt") && it.optString("visibility") != "hidden" }
+    .filter { it.isNull("archivedAt") && it.isNull("deletedAt") && (it.optString("visibility") != "hidden" || it.optString("id") == keep) }
     .map {
       val display = it.optJSONObject("runtime")?.optString("displayStatus") ?: it.optString("status")
       val status = when {
