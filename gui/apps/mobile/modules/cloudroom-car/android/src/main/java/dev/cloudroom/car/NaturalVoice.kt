@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit
 
 const val NATURAL_VOICE = "naturalVoice"
 
+/** Between two sentences. */
+private const val PAUSE_MS = 150
+
 /** What the voice can speak; the phone's own voice does the rest. */
 private val LANGUAGES = setOf(
   "en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu",
@@ -63,10 +66,22 @@ object NaturalVoice : ModelDownload(
       ),
     ).also { engine = it }
     val started = System.currentTimeMillis()
-    val config = GenerationConfig(sid = 6, speed = 1.1f, numSteps = 8, extra = mapOf("lang" to Locale.getDefault().language))
+    val config = GenerationConfig(sid = 6, speed = 1.1f, numSteps = 5, extra = mapOf("lang" to Locale.getDefault().language))
     return tts.generateWithConfig(sentence, config).also {
       Log.i("CloudroomCall", "voice: ${it.samples.size * 1000L / maxOf(1, it.sampleRate)} ms of speech in ${System.currentTimeMillis() - started} ms")
     }
+  }
+
+  /** The voice leaves long silence around each sentence: cut it, and pause for [PAUSE_MS] instead. */
+  private fun withShortPause(samples: FloatArray, rate: Int): FloatArray {
+    val first = samples.indexOfFirst { kotlin.math.abs(it) > 0.01f }
+    if (first < 0) return FloatArray(0)
+    val last = samples.indexOfLast { kotlin.math.abs(it) > 0.01f }
+    val margin = rate * 40 / 1000
+    val from = maxOf(0, first - margin)
+    val to = minOf(samples.size, last + margin)
+    Log.i("CloudroomCall", "voice: cut ${from * 1000L / rate} ms before and ${(samples.size - to) * 1000L / rate} ms after")
+    return samples.copyOfRange(from, to) + FloatArray(rate * PAUSE_MS / 1000)
   }
 
   /** Blocks until said or [cancelled]. The next sentence is prepared while one plays. */
@@ -110,7 +125,7 @@ object NaturalVoice : ModelDownload(
             it.play()
             Log.i("CloudroomCall", "voice starts after ${System.currentTimeMillis() - started} ms")
           }
-        val samples = audio.samples
+        val samples = withShortPause(audio.samples, audio.sampleRate)
         var at = 0
         while (at < samples.size && !cancelled()) {
           val count = output.write(samples, at, minOf(audio.sampleRate / 10, samples.size - at), AudioTrack.WRITE_BLOCKING)
