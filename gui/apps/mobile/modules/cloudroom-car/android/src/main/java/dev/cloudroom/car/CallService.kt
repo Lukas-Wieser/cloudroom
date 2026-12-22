@@ -199,7 +199,7 @@ class CallService : Service() {
 
   /** One sentence from the call's microphone: ends after 1.5 s of quiet; null when nothing was said within 8 s. */
   private suspend fun listen(): String? {
-    val wav = withContext(Dispatchers.IO) {
+    val heard = withContext(Dispatchers.IO) {
       val rate = 16_000
       val size = maxOf(AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT), 3200)
       val record = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
@@ -226,9 +226,11 @@ class CallService : Service() {
       } finally {
         record.release()
       }
-      if (spoke) wav(pcm.toByteArray(), rate) else null
+      if (spoke) pcm.toByteArray() to rate else null
     } ?: return null
-    return runCatching { io { transcribe(applicationContext, wav) } }.getOrNull()?.ifEmpty { null }
+    val (samples, rate) = heard
+    return recognize(applicationContext, samples, rate)
+      ?: runCatching { io { transcribe(applicationContext, wav(samples, rate)) } }.getOrNull()?.ifEmpty { null }
   }
 
   companion object {

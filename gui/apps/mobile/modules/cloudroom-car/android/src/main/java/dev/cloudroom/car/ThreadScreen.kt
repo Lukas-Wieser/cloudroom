@@ -3,55 +3,38 @@ package dev.cloudroom.car
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.Header
-import androidx.car.app.model.MessageTemplate
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Template
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 
-/** One thread: the start of the agent's last answer, read aloud on demand, and a spoken reply. */
-class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext), DefaultLifecycleObserver {
-  private val speaker = Speaker(carContext)
-  private var loading = true
-  private var answer: String? = null
-  private var message = "Noch keine Antwort"
+/** One thread: the agent's last answer, read aloud or answered by the car's assistant, and a call. */
+class ThreadScreen(carContext: CarContext, private val thread: CarThread) : Screen(carContext) {
+  private var body: String? = null
 
   init {
-    lifecycle.addObserver(this)
     io.execute {
       val result = runCatching { loadOutput(carContext.applicationContext, thread.id) }
       ContextCompat.getMainExecutor(carContext).execute {
-        loading = false
-        answer = result.getOrNull()
-        message = answer?.let { if (it.length > 240) it.take(240) + "…" else it }
-          ?: (result.exceptionOrNull() as? CarError)?.message ?: message
+        body = result.getOrNull()?.take(500) ?: (result.exceptionOrNull() as? CarError)?.message ?: "Noch keine Antwort"
         invalidate()
       }
     }
   }
 
-  override fun onStop(owner: LifecycleOwner) = speaker.stop()
-
-  override fun onDestroy(owner: LifecycleOwner) = speaker.close()
-
   override fun onGetTemplate(): Template {
     val header = Header.Builder().setTitle(thread.title).setStartHeaderAction(Action.BACK).build()
-    if (loading) return MessageTemplate.Builder("Lädt").setHeader(header).setLoading(true).build()
-    val template = MessageTemplate.Builder(message).setHeader(header).setIcon(carContext.icon(thread.status.icon))
-    template.addAction(
-      Action.Builder().setTitle("Anrufen").setOnClickListener {
-        speaker.stop()
-        CallService.start(carContext, thread)
-        screenManager.push(CallScreen(carContext, thread.title))
-      }.build(),
-    )
-    template.addAction(
-      Action.Builder().setTitle("Antworten").setOnClickListener {
-        speaker.stop()
-        screenManager.push(ReplyScreen(carContext, thread))
-      }.build(),
-    )
-    return template.build()
+    val text = body ?: return ListTemplate.Builder().setHeader(header).setLoading(true).build()
+    val context = carContext.applicationContext
+    val call = Action.Builder().setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener {
+      CallService.start(carContext, thread)
+      screenManager.push(CallScreen(carContext, thread.title))
+    }.build()
+    val item = conversation(
+      carContext, thread.id, thread.title, thread.status.icon, "${thread.status.label}. $text", thread.attentionAt, true, call,
+    ) { sendMessage(context, thread.id, it) }
+    return ListTemplate.Builder().setHeader(header).setSingleList(ItemList.Builder().addItem(item).build()).build()
   }
 }
