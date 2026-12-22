@@ -26,7 +26,7 @@ import kotlin.math.abs
  * The car allows five screens per task, so there is no "again" button: going back and replying does the same.
  */
 /** With no `thread`, what is said starts a new one. */
-class ReplyScreen(carContext: CarContext, private val thread: CarThread?) : Screen(carContext), DefaultLifecycleObserver {
+class ReplyScreen(carContext: CarContext, private val thread: CarThread?, private val projectId: String = "proj_personal") : Screen(carContext), DefaultLifecycleObserver {
   private enum class Step { PERMISSION, RECORDING, TRANSCRIBING, CONFIRM, FAILED }
 
   private var step = Step.PERMISSION
@@ -117,7 +117,7 @@ class ReplyScreen(carContext: CarContext, private val thread: CarThread?) : Scre
     if (sending) return
     sending = true
     io.execute {
-      val result = runCatching { if (thread == null) createThread(carContext.applicationContext, text) else sendMessage(carContext.applicationContext, thread.id, text) }
+      val result = runCatching { if (thread == null) createThread(carContext.applicationContext, text, projectId) else sendMessage(carContext.applicationContext, thread.id, text) }
       ContextCompat.getMainExecutor(carContext).execute {
         val error = result.exceptionOrNull()
         if (error == null) {

@@ -173,15 +173,16 @@ fun wav(pcm: ByteArray, rate: Int): ByteArray {
 }
 
 /** A new thread in the personal project, started on the computer the other threads run on (else in the cloud). */
-fun createThread(context: Context, text: String) {
+fun createThread(context: Context, text: String, projectId: String = "proj_personal") {
   val list = JSONArray(request(context, "/threads?archived=false"))
   val hostId = (0 until list.length()).map { list.getJSONObject(it) }
     .filter { it.optString("executionTarget") != "cloud" && !it.isNull("environmentHostId") }
     .maxByOrNull { it.optLong("createdAt") }?.getString("environmentHostId")
-  val environment = if (hostId == null) JSONObject().put("type", "project-default")
+  // Another project runs where that project says.
+  val environment = if (hostId == null || projectId != "proj_personal") JSONObject().put("type", "project-default")
   else JSONObject().put("type", "host").put("hostId", hostId).put("workspace", JSONObject().put("type", "personal"))
   val part = JSONObject().put("type", "text").put("text", text).put("mentions", JSONArray())
-  val body = JSONObject().put("projectId", "proj_personal").put("origin", "app")
+  val body = JSONObject().put("projectId", projectId).put("origin", "app")
     .put("input", JSONArray().put(part)).put("environment", environment)
   request(context, "/threads", "application/json", body.toString().toByteArray(), 60_000)
 }

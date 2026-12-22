@@ -36,7 +36,6 @@ fun carSettings(context: Context) = context.getSharedPreferences("cloudroom-car"
 
 const val AS_LIST = "asList"
 const val NOTIFY = "notify"
-private const val NEW_TAB = "new"
 private const val MORE_TAB = "more"
 private const val SETTINGS_TAB = "settings"
 private const val DIRECTOR_TAB = "director"
@@ -45,7 +44,7 @@ fun CarContext.icon(drawable: Int) = CarIcon.Builder(IconCompat.createWithResour
 
 /**
  * Laid out like a chat app: projects as tabs on the left, their threads as conversations with the car's own
- * "read aloud" and "reply", and on the left always the Director, "Neuer Thread", "Mehr" (the current projects) and the settings: a car shows four tabs at most.
+ * "read aloud" and "reply", and on the left always the Director, "Mehr" (the current projects) and the settings.
  * With [only] set it is the plain list of one further project.
  */
 class MessagingScreen(carContext: CarContext, private val only: String? = null) : Screen(carContext), DefaultLifecycleObserver {
@@ -157,15 +156,18 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
     }
     val shown = if (project == DIRECTOR_TAB) listOfNotNull(current.director) else current.threads.filter { it.projectId == project }
     shown.take(limit() - 1).forEach { items.addItem(conversation(it, current.texts[it.id])) }
-    val list = ListTemplate.Builder().setSingleList(items.build())
-    current.director?.let { director ->
-      list.addAction(
-        Action.Builder().setIcon(carContext.icon(R.drawable.car_call)).setBackgroundColor(CarColor.BLUE)
-          .setOnClickListener { call(director) }.build(),
-      )
+    // A car shows two round buttons at most; the first added sits at the bottom, so that is always the settings.
+    val list = ListTemplate.Builder().setSingleList(items.build()).addAction(settingsButton())
+    if (project == DIRECTOR_TAB) {
+      director?.let { list.addAction(roundButton(R.drawable.car_call) { call(it) }) }
+    } else if (project != null) {
+      list.addAction(roundButton(R.drawable.car_plus) { screenManager.push(ReplyScreen(carContext, null, project)) })
     }
-    return list.addAction(settingsButton())
+    return list
   }
+
+  private fun roundButton(icon: Int, onClick: () -> Unit) = Action.Builder().setIcon(carContext.icon(icon))
+    .setBackgroundColor(CarColor.BLUE).setOnClickListener(onClick).build()
 
   private fun settingsButton() = Action.Builder().setIcon(carContext.icon(R.drawable.car_settings)).setBackgroundColor(CarColor.SECONDARY)
     .setOnClickListener { screenManager.push(SettingsScreen(carContext)) }.build()
@@ -188,11 +190,6 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
     return ListTemplate.Builder().setSingleList(items.build()).addAction(settingsButton()).build()
   }
 
-  private fun newThread() = MessageTemplate.Builder("Sag, was der Agent tun soll.")
-    .setIcon(carContext.icon(R.drawable.car_new))
-    .addAction(Action.Builder().setTitle("Sprechen").setOnClickListener { screenManager.push(ReplyScreen(carContext, null)) }.build())
-    .build()
-
   override fun onGetTemplate(): Template {
     val current = state
     if (only != null) {
@@ -208,7 +205,6 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
     }
     val tabs = listOf(
       Triple(DIRECTOR_TAB, "Director", R.drawable.car_agent),
-      Triple(NEW_TAB, "Neuer Thread", R.drawable.car_new),
       Triple(MORE_TAB, "Mehr", R.drawable.car_folder),
       Triple(SETTINGS_TAB, "Einstellungen", R.drawable.car_more),
     )
@@ -226,7 +222,6 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
       template.addTab(Tab.Builder().setTitle(title).setIcon(carContext.icon(icon)).setContentId(id).build())
     }
     val content: Template = when (active) {
-      NEW_TAB -> newThread()
       MORE_TAB -> picked?.let { threadList(current, it).build() } ?: projectList(current)
       SETTINGS_TAB -> settingsList(carContext).build()
       else -> if (current.director != null) threadList(current, DIRECTOR_TAB).build()
