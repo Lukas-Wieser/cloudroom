@@ -2,6 +2,8 @@ package dev.cloudroom.car
 
 import android.content.ComponentName
 import android.support.v4.media.MediaBrowserCompat
+import androidx.car.app.CarToast
+import androidx.core.content.ContextCompat
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.media.MediaPlaybackManager
@@ -34,10 +36,24 @@ fun registerPlayer(carContext: CarContext, session: Lifecycle) {
   })
 }
 
-/** The car draws title, status and buttons from the media session. */
+/** The car draws title, status and buttons from the media session, but not its custom ones: the handset is here. */
 class PlayerScreen(carContext: CarContext) : Screen(carContext) {
   override fun onGetTemplate(): Template =
     MediaPlaybackTemplate.Builder()
-      .setHeader(Header.Builder().setTitle("Cloudroom").setStartHeaderAction(Action.BACK).build())
+      .setHeader(
+        Header.Builder().setTitle("Cloudroom").setStartHeaderAction(Action.BACK)
+          .addEndHeaderAction(Action.Builder().setIcon(carContext.icon(R.drawable.car_call)).setOnClickListener(::callDirector).build())
+          .build(),
+      )
       .build()
+
+  private fun callDirector() {
+    io.execute {
+      val director = loadDirector(carContext.applicationContext)
+      ContextCompat.getMainExecutor(carContext).execute {
+        if (director != null) CallService.start(carContext, director)
+        else CarToast.makeText(carContext, "Director nicht gefunden", CarToast.LENGTH_LONG).show()
+      }
+    }
+  }
 }

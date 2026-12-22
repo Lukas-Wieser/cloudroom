@@ -27,6 +27,7 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
   private var poller: ScheduledExecutorService? = null
   private var threads: List<CarThread>? = null
   private var failure: String? = null
+  private var director: CarThread? = null
   private var missed = 0
 
   init {
@@ -38,6 +39,7 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
       executor.scheduleWithFixedDelay({
         val result = runCatching { loadThreads(carContext.applicationContext) }
+        val found = if (result.isSuccess) loadDirector(carContext.applicationContext) else null
         main.post {
           // Stopped meanwhile: the interrupted request's error says nothing about the server.
           if (poller !== executor) return@post
@@ -46,7 +48,8 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
           if (missed == 1) return@post
           val next = result.getOrNull()
           val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: "Threads nicht lesbar" }
-          if (next != threads || error != failure) {
+          if (next != threads || error != failure || found != director) {
+            director = found
             threads = next
             failure = error
             invalidate()
@@ -74,6 +77,16 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
     // The car decides how many tiles it shows.
     val limit = carContext.getCarService(ConstraintManager::class.java)
       .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_GRID)
+    val call = director
+    if (current != null && call != null) {
+      items.addItem(
+        GridItem.Builder()
+          .setTitle("Director anrufen")
+          .setImage(carContext.icon(R.drawable.car_director), GridItem.IMAGE_TYPE_LARGE)
+          .setOnClickListener { CallService.start(carContext, call) }
+          .build(),
+      )
+    }
     if (current != null) {
       items.addItem(
         GridItem.Builder()
@@ -83,7 +96,7 @@ class ThreadsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecyc
           .build(),
       )
     }
-    current.orEmpty().take(limit - 1).forEach { thread ->
+    current.orEmpty().take(limit - if (call == null) 1 else 2).forEach { thread ->
       items.addItem(
         GridItem.Builder()
           .setTitle(thread.title)

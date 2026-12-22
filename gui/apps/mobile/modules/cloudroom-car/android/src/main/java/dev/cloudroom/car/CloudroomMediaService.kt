@@ -64,6 +64,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     result.detach()
     io.execute {
       val loaded = runCatching { loadThreads(applicationContext) }.getOrNull()
+      val director = loaded?.let { loadDirector(applicationContext) }
       main.execute {
         result.sendResult(
           loaded?.map {
@@ -74,6 +75,11 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
             val description = MediaDescriptionCompat.Builder()
               .setMediaId(NEW_THREAD).setTitle("Neuer Thread").setIconBitmap(bitmap(R.drawable.car_new, TILE_INSET)).build()
             if (loaded != null) items.add(0, MediaItem(description, MediaItem.FLAG_PLAYABLE))
+            if (director != null) {
+              val call = MediaDescriptionCompat.Builder()
+                .setMediaId(DIRECTOR).setTitle("Director anrufen").setIconBitmap(bitmap(R.drawable.car_director, TILE_INSET)).build()
+              items.add(0, MediaItem(call, MediaItem.FLAG_PLAYABLE))
+            }
           },
         )
       }
@@ -201,6 +207,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     override fun onSkipToPrevious() = move(-1)
     override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
       quiet()
+      if (mediaId == DIRECTOR) return callDirector()
       if (mediaId == NEW_THREAD) {
         publish()
         return CallService.start(this@CloudroomMediaService, CarThread(NEW_THREAD, "Neuer Thread", Status.READY, 0))
@@ -217,6 +224,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   private companion object {
     /** Android Auto fixes the tile size; a margin inside the 256 px picture makes the symbol smaller. */
     const val TILE_INSET = 56
+    const val DIRECTOR = "director"
 
     /** Some cars show this service's own list instead of the car app: ask for big tiles there too (2 = grid). */
     val TILES = Bundle().apply {
