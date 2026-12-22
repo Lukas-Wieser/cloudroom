@@ -68,11 +68,11 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
         result.sendResult(
           loaded?.map {
             val description = MediaDescriptionCompat.Builder()
-              .setMediaId(it.id).setTitle(it.title).setSubtitle(it.status.label).setIconBitmap(bitmap(it.status.icon)).build()
+              .setMediaId(it.id).setTitle(it.title).setSubtitle(it.status.label).setIconBitmap(bitmap(it.status.icon, TILE_INSET)).build()
             MediaItem(description, MediaItem.FLAG_PLAYABLE)
           }.orEmpty().toMutableList().also { items ->
             val description = MediaDescriptionCompat.Builder()
-              .setMediaId(NEW_THREAD).setTitle("Neuer Thread").setIconBitmap(bitmap(R.drawable.car_new)).build()
+              .setMediaId(NEW_THREAD).setTitle("Neuer Thread").setIconBitmap(bitmap(R.drawable.car_new, TILE_INSET)).build()
             if (loaded != null) items.add(0, MediaItem(description, MediaItem.FLAG_PLAYABLE))
           },
         )
@@ -117,10 +117,10 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     session.setPlaybackState(state.build())
   }
 
-  private fun bitmap(drawable: Int): Bitmap {
+  private fun bitmap(drawable: Int, inset: Int = 0): Bitmap {
     val image = ContextCompat.getDrawable(this, drawable)!!
     val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-    image.setBounds(0, 0, 256, 256)
+    image.setBounds(inset, inset, 256 - inset, 256 - inset)
     image.draw(Canvas(bitmap))
     return bitmap
   }
@@ -205,6 +205,9 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   }
 
   private companion object {
+    /** Android Auto fixes the tile size; a margin inside the 256 px picture makes the symbol smaller. */
+    const val TILE_INSET = 56
+
     /** Some cars show this service's own list instead of the car app: ask for big tiles there too (2 = grid). */
     val TILES = Bundle().apply {
       putBoolean("android.media.browse.CONTENT_STYLE_SUPPORTED", true)
