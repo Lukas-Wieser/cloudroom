@@ -66,7 +66,7 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
   // Polls only while the screen is visible.
   override fun onStart(owner: LifecycleOwner) {
     // Resumes a model download that Android Auto's disconnecting cut off.
-    if (carSettings(carContext).getBoolean(WHISPER, false)) Whisper.download(carContext.applicationContext)
+    resumeDownloads(carContext.applicationContext)
     poller = Executors.newSingleThreadScheduledExecutor().also { executor ->
       executor.scheduleWithFixedDelay({ refresh(executor) }, 0, 10, TimeUnit.SECONDS)
     }
@@ -207,6 +207,10 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
 }
 
 /** The car's own settings; everything else of Cloudroom stays on the phone. */
+private fun resumeDownloads(context: Context) {
+  for (model in listOf(Whisper, Piper.voice)) if (model.enabled(context)) model.download(context)
+}
+
 private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTemplate.Builder {
   val settings = carSettings(carContext)
   fun row(title: String, key: String, fallback: Boolean) = Row.Builder().setTitle(title)
@@ -217,19 +221,23 @@ private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTempl
       // Off: Cloudroom first (or your OpenAI key), the phone only when that fails.
       .addItem(row(carContext.getString(R.string.car_phone_only), PHONE_SPEECH, false))
       .apply {
-        if (!Whisper.supported) return@apply
-        // Nothing is downloaded before this is switched on.
-        addItem(
-          Row.Builder().setTitle(carContext.getString(R.string.car_whisper)).addText(Whisper.status(carContext))
-            .setToggle(
-              Toggle.Builder {
-                settings.edit().putBoolean(WHISPER, it).apply()
-                if (it) Whisper.download(carContext.applicationContext)
-                changed()
-              }.setChecked(settings.getBoolean(WHISPER, false)).build(),
-            )
-            .build(),
-        )
+        // Nothing is downloaded before one of these is switched on.
+        fun model(title: Int, key: String, model: ModelDownload) {
+          if (!model.supported) return
+          addItem(
+            Row.Builder().setTitle(carContext.getString(title)).addText(model.status(carContext))
+              .setToggle(
+                Toggle.Builder {
+                  settings.edit().putBoolean(key, it).apply()
+                  if (it) model.download(carContext.applicationContext)
+                  changed()
+                }.setChecked(settings.getBoolean(key, false)).build(),
+              )
+              .build(),
+          )
+        }
+        model(R.string.car_whisper, WHISPER, Whisper)
+        model(R.string.car_piper, PIPER, Piper.voice)
       }
       .addItem(row(carContext.getString(R.string.car_notify), NOTIFY, true))
       .addItem(row(carContext.getString(R.string.car_media_list), AS_LIST, false))
@@ -252,7 +260,7 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecy
 
   /** Picks up an interrupted download, and shows its progress. */
   override fun onStart(owner: LifecycleOwner) {
-    if (carSettings(carContext).getBoolean(WHISPER, false)) Whisper.download(carContext.applicationContext)
+    resumeDownloads(carContext.applicationContext)
     main.postDelayed(refresh, 2_000)
   }
 

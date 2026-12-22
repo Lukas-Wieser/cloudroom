@@ -67,4 +67,5 @@
   <string name="car_model_failed">Download abgebrochen, erneut einschalten</string>
   <string name="car_model_size">Lädt beim Einschalten %1$d MB</string>
   <string name="car_waiting_answer">Gesendet. Der Agent arbeitet …</string>
+  <string name="car_piper">Piper-Stimme auf dem Handy</string>
 </resources>

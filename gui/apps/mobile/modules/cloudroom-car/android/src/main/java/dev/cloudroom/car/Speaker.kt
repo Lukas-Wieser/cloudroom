@@ -7,10 +7,13 @@ import android.media.AudioManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import android.util.Log
 
 /** Reads text aloud through the car, with other audio turned down meanwhile. Android Auto needs Android 9+. */
 @Suppress("NewApi")
 class Speaker(context: Context, private val onDone: () -> Unit = {}) {
+  private val app = context.applicationContext
   private val audio = context.getSystemService(AudioManager::class.java)
   private val attributes = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -21,10 +24,29 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
   private var pending: String? = null
   private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
     ready = status == TextToSpeech.SUCCESS
-    pending?.let { pending = null; say(it) }
+    pending?.let { pending = null; phoneVoice(it) }
   }
 
+  /** Stops the Piper voice that is speaking. */
+  private var piper: AtomicBoolean? = null
+
   fun say(text: String) {
+    piper?.set(true)
+    val voice = Piper.ready(app) ?: return phoneVoice(text)
+    tts.stop()
+    val stopped = AtomicBoolean(false).also { piper = it }
+    kotlin.concurrent.thread {
+      audio.requestAudioFocus(focus)
+      try {
+        voice.speak(app, text, attributes, stopped::get)
+      } catch (error: Throwable) {
+        Log.w("CloudroomCall", "Piper failed", error)
+      }
+      if (!stopped.get()) { audio.abandonAudioFocusRequest(focus); onDone() }
+    }
+  }
+
+  private fun phoneVoice(text: String) {
     if (!ready) {
       pending = text
       return
@@ -42,6 +64,7 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
   }
 
   fun stop() {
+    piper?.set(true)
     pending = null
     tts.stop()
     audio.abandonAudioFocusRequest(focus)
