@@ -22,4 +22,6 @@ dependencies {
   implementation "androidx.media:media:1.7.0"
   // "Agent anrufen": a self-managed call the car shows like a phone call.
   implementation "androidx.core:core-telecom:1.0.1"
+  // Whisper on the phone; see fetch-sherpa.sh.
+  implementation files("libs/sherpa-onnx.jar")
 }

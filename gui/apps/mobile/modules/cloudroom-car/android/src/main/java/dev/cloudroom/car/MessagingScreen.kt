@@ -205,7 +205,7 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
 }
 
 /** The car's own settings; everything else of Cloudroom stays on the phone. */
-private fun settingsList(carContext: CarContext): ListTemplate.Builder {
+private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTemplate.Builder {
   val settings = carSettings(carContext)
   fun row(title: String, key: String, fallback: Boolean) = Row.Builder().setTitle(title)
     .setToggle(Toggle.Builder { settings.edit().putBoolean(key, it).apply() }.setChecked(settings.getBoolean(key, fallback)).build())
@@ -214,14 +214,49 @@ private fun settingsList(carContext: CarContext): ListTemplate.Builder {
     ItemList.Builder()
       // Off: Cloudroom first (or your OpenAI key), the phone only when that fails.
       .addItem(row("Nur Spracherkennung des Handys", PHONE_SPEECH, false))
+      .apply {
+        if (!Whisper.supported) return@apply
+        // Nothing is downloaded before this is switched on.
+        addItem(
+          Row.Builder().setTitle("Whisper auf dem Handy").addText(Whisper.status(carContext))
+            .setToggle(
+              Toggle.Builder {
+                settings.edit().putBoolean(WHISPER, it).apply()
+                if (it) Whisper.download(carContext.applicationContext)
+                changed()
+              }.setChecked(settings.getBoolean(WHISPER, false)).build(),
+            )
+            .build(),
+        )
+      }
       .addItem(row("Fertige Antworten melden", NOTIFY, true))
       .addItem(row("Medienansicht als Liste", AS_LIST, false))
       .build(),
   )
 }
 
-class SettingsScreen(carContext: CarContext) : Screen(carContext) {
-  override fun onGetTemplate(): Template = settingsList(carContext)
+class SettingsScreen(carContext: CarContext) : Screen(carContext), DefaultLifecycleObserver {
+  private val main = Handler(Looper.getMainLooper())
+  private val refresh = object : Runnable {
+    override fun run() {
+      invalidate()
+      main.postDelayed(this, 2_000)
+    }
+  }
+
+  init {
+    lifecycle.addObserver(this)
+  }
+
+  /** Picks up an interrupted download, and shows its progress. */
+  override fun onStart(owner: LifecycleOwner) {
+    if (carSettings(carContext).getBoolean(WHISPER, false)) Whisper.download(carContext.applicationContext)
+    main.postDelayed(refresh, 2_000)
+  }
+
+  override fun onStop(owner: LifecycleOwner) = main.removeCallbacks(refresh)
+
+  override fun onGetTemplate(): Template = settingsList(carContext, ::invalidate)
     .setHeader(Header.Builder().setTitle("Einstellungen").setStartHeaderAction(Action.BACK).build())
     .build()
 }

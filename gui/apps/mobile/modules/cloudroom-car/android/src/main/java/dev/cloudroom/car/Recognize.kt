@@ -93,17 +93,29 @@ fun phoneSpeechAvailable(context: Context) =
   Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
 /**
- * What was said: by Cloudroom, and by the phone when Cloudroom cannot (e.g. this week's free voice clips are used
- * up). With the car setting on, only by the phone. Off the main thread.
+ * What was said: by Cloudroom, and on the phone when Cloudroom cannot (e.g. this week's free voice clips are used
+ * up). With the car setting on, only on the phone. "On the phone" is Whisper once switched on and downloaded, else
+ * Android's recognition. Off the main thread.
  */
 suspend fun understand(context: Context, pcm: ByteArray, rate: Int): String? {
-  val phone = phoneSpeechAvailable(context)
-  if (phone && carSettings(context).getBoolean(PHONE_SPEECH, false)) return recognize(context, pcm, rate)
+  val phone = Whisper.ready(context) || phoneSpeechAvailable(context)
+  if (phone && carSettings(context).getBoolean(PHONE_SPEECH, false)) return onPhone(context, pcm, rate)
   return try {
     withContext(Dispatchers.IO) { transcribe(context, wav(pcm, rate)).ifEmpty { null } }
   } catch (error: CarError) {
     if (!phone) throw error
     Log.w("CloudroomCall", "Cloudroom did not transcribe, the phone does: ${error.message}")
-    recognize(context, pcm, rate)
+    onPhone(context, pcm, rate)
   }
+}
+
+private suspend fun onPhone(context: Context, pcm: ByteArray, rate: Int): String? {
+  if (Whisper.ready(context)) {
+    try {
+      return withContext(Dispatchers.Default) { Whisper.transcribe(context, pcm, rate) }
+    } catch (error: Throwable) {
+      Log.w("CloudroomCall", "Whisper failed", error)
+    }
+  }
+  return recognize(context, pcm, rate)
 }
