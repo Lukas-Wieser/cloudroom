@@ -32,6 +32,7 @@ const val AS_LIST = "asList"
 const val NOTIFY = "notify"
 const val PHONE_SPEECH = "phoneSpeech"
 private const val MORE_TAB = "more"
+private val JUST_YES_OR_NO = Regex("^\\W*(ja|nein|jo|ok|okay|yes|no|genau|gerne|klar)(\\W+(bitte|gerne|klar|danke))?\\W*$", RegexOption.IGNORE_CASE)
 private const val DIRECTOR_TAB = "director"
 
 fun CarContext.icon(drawable: Int) = CarIcon.Builder(IconCompat.createWithResource(this, drawable)).build()
@@ -139,7 +140,9 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
       // A conversation, not a button: only its "reply" lets the car's assistant take the text. It reads the body
       // aloud first. Cloudroom names the thread itself.
       items.addItem(
-        conversation(carContext, "new-$project", "Neuer Thread", R.drawable.car_plus, "Möchtest du einen neuen Thread erstellen?", opened, true) {
+        conversation(carContext, "new-$project", "Neuer Thread", R.drawable.car_plus, "Was soll der Agent tun?", opened, true) {
+          // The assistant may pass on a mere "yes" to its own question as the reply: never a thread of that.
+          if (JUST_YES_OR_NO.matches(it)) throw CarError("Kein Auftrag verstanden. Bitte noch einmal.")
           createThread(context, it, project)
         },
       )
