@@ -34,7 +34,7 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
   private var stopArmedUntil = 0L
 
   private val current get() = threads.firstOrNull { it.id == currentId } ?: threads.firstOrNull()
-  private val settings by lazy { getSharedPreferences("cloudroom-car", MODE_PRIVATE) }
+  private val settings by lazy { carSettings(this) }
   private val main by lazy { ContextCompat.getMainExecutor(this) }
 
   override fun onCreate() {
@@ -95,6 +95,10 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
       val next = result.getOrNull() ?: emptyList()
       val error = result.exceptionOrNull()?.let { (it as? CarError)?.message ?: "Threads nicht lesbar" }
       if (next == threads && error == failure) return@execute
+      // A thread that finished or now asks for something becomes a message.
+      val before = threads.associate { it.id to it.status }
+      next.filter { before[it.id] != null && before[it.id] != it.status && it.status != Status.WORKING }
+        .forEach { done -> io.execute { notifyAnswer(applicationContext, done) } }
       val listChanged = next.map { it.id to it.status } != threads.map { it.id to it.status }
       // Keep showing the same thread while the list reorders around it.
       currentId = currentId ?: next.firstOrNull()?.id
@@ -234,7 +238,6 @@ class CloudroomMediaService : MediaBrowserServiceCompat() {
     const val TILE_INSET = 56
     const val DIRECTOR = "director"
     const val LAYOUT = "layout"
-    const val AS_LIST = "asList"
 
     /** Some cars show this service's own list instead of the car app: ask for big tiles there too (2 = grid). */
     val TILES = Bundle().apply {

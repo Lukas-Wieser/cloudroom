@@ -65,8 +65,9 @@ const config: ExpoConfig = {
     versionCode: Number(process.env.CLOUDROOM_BUILD_NUMBER) || 1,
     permissions: ["RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "CAMERA"],
     // React Native's template asks for drawing over other apps (a dev-menu need), which Play counts as sensitive, and
-    // expo-secure-store for biometrics, which the app never uses. Alerts are iPhone only until FCM (5b).
-    blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT", "android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"],
+    // expo-secure-store for biometrics, which the app never uses. Push alerts are iPhone only until FCM
+    // (5b); the car module posts its own messages on the phone.
+    blockedPermissions: ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT", "android.permission.RECEIVE_BOOT_COMPLETED"],
     // No Google backup: it would copy the WebView's session cookie to a new phone. Sign in again there.
     allowBackup: false,
     softwareKeyboardLayoutMode: "resize",

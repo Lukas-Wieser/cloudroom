@@ -28,7 +28,7 @@ enum class Status(val label: String, val icon: Int) {
   READY("Bereit", R.drawable.car_ready),
 }
 
-data class CarThread(val id: String, val title: String, val status: Status, val attentionAt: Long)
+data class CarThread(val id: String, val title: String, val status: Status, val attentionAt: Long, val projectId: String = "proj_personal")
 
 /** A failure with a short text the car can show. [passing]: only the connection failed, the next try may work. */
 class CarError(message: String, val passing: Boolean = false) : IOException(message)
@@ -106,9 +106,15 @@ fun loadThreads(context: Context, keep: String? = null): List<CarThread> {
         display == "idle" -> Status.READY
         else -> Status.WORKING
       }
-      CarThread(it.getString("id"), shortTitle(it), status, it.optLong("latestAttentionAt"))
+      CarThread(it.getString("id"), shortTitle(it), status, it.optLong("latestAttentionAt"), it.optString("projectId"))
     }
     .sortedWith(compareBy<CarThread> { it.status }.thenByDescending { it.attentionAt })
+}
+
+/** Project names by id. */
+fun loadProjects(context: Context): Map<String, String> {
+  val list = JSONArray(request(context, "/projects"))
+  return (0 until list.length()).map { list.getJSONObject(it) }.associate { it.getString("id") to it.getString("name") }
 }
 
 /** Titles cut from a first prompt can be markup (`<wake …>`): a date says more than that. */
