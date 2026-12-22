@@ -56,7 +56,6 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
   /** The project opened under "Mehr": shown in place, so the left column stays. */
   @Volatile private var picked: String? = null
   private var lastDirector: CarThread? = null
-  private val opened = System.currentTimeMillis()
   /** Answers already read, so a thread is only asked again once something happened in it. */
   private val outputs = java.util.concurrent.ConcurrentHashMap<String, Pair<CarThread, String>>()
 
@@ -135,13 +134,9 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
         .setOnClickListener { call(director) }.build())
     }
     if (project != null && project != DIRECTOR_TAB) {
-      val context = carContext.applicationContext
-      // A conversation, not a button: only its "reply" lets the car's assistant take the text.
-      items.addItem(
-        conversation(carContext, "new-$project", "Neuer Thread", R.drawable.car_plus, "Sag, was der Agent tun soll.", opened, true) {
-          createThread(context, it, project)
-        },
-      )
+      // Listens at once. Cloudroom names the thread itself.
+      items.addItem(Row.Builder().setTitle("Neuer Thread").setImage(carContext.icon(R.drawable.car_plus))
+        .setOnClickListener { screenManager.push(ReplyScreen(carContext, null, project)) }.build())
     }
     val shown = if (project == DIRECTOR_TAB) listOfNotNull(current.director) else current.threads.filter { it.projectId == project }
     shown.take(limit() - 1).forEach { items.addItem(threadRow(it, current.texts[it.id])) }

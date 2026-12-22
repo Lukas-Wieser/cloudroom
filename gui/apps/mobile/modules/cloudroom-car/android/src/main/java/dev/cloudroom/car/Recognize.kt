@@ -57,7 +57,7 @@ suspend fun recognize(context: Context, pcm: ByteArray, rate: Int): String? {
               .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate),
           )
           // A recognizer that never reads the pipe must not block anything.
-          io.execute { runCatching { ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(pcm) } } }
+          kotlin.concurrent.thread { runCatching { ParcelFileDescriptor.AutoCloseOutputStream(output).use { it.write(pcm) } } }
         }
       }
     } finally {
