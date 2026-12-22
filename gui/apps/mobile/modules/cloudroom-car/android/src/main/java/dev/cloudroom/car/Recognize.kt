@@ -92,7 +92,18 @@ private fun Bundle.best() = getStringArrayList(SpeechRecognizer.RESULTS_RECOGNIT
 fun phoneSpeechAvailable(context: Context) =
   Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
-/** What was said: by the phone when the setting says so (never costing a clip), else by Cloudroom. Off the main thread. */
-suspend fun understand(context: Context, pcm: ByteArray, rate: Int): String? =
-  if (carSettings(context).getBoolean(PHONE_SPEECH, true) && phoneSpeechAvailable(context)) recognize(context, pcm, rate)
-  else withContext(Dispatchers.IO) { transcribe(context, wav(pcm, rate)).ifEmpty { null } }
+/**
+ * What was said: by Cloudroom, and by the phone when Cloudroom cannot (e.g. this week's free voice clips are used
+ * up). With the car setting on, only by the phone. Off the main thread.
+ */
+suspend fun understand(context: Context, pcm: ByteArray, rate: Int): String? {
+  val phone = phoneSpeechAvailable(context)
+  if (phone && carSettings(context).getBoolean(PHONE_SPEECH, false)) return recognize(context, pcm, rate)
+  return try {
+    withContext(Dispatchers.IO) { transcribe(context, wav(pcm, rate)).ifEmpty { null } }
+  } catch (error: CarError) {
+    if (!phone) throw error
+    Log.w("CloudroomCall", "Cloudroom did not transcribe, the phone does: ${error.message}")
+    recognize(context, pcm, rate)
+  }
+}

@@ -32,7 +32,6 @@ const val AS_LIST = "asList"
 const val NOTIFY = "notify"
 const val PHONE_SPEECH = "phoneSpeech"
 private const val MORE_TAB = "more"
-private val JUST_YES_OR_NO = Regex("^\\W*(ja|nein|jo|ok|okay|yes|no|genau|gerne|klar)(\\W+(bitte|gerne|klar|danke))?\\W*$", RegexOption.IGNORE_CASE)
 private const val DIRECTOR_TAB = "director"
 
 fun CarContext.icon(drawable: Int) = CarIcon.Builder(IconCompat.createWithResource(this, drawable)).build()
@@ -57,7 +56,6 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
   /** The project opened under "Mehr": shown in place, so the left column stays. */
   @Volatile private var picked: String? = null
   private var lastDirector: CarThread? = null
-  private val opened = System.currentTimeMillis()
   /** Answers already read, so a thread is only asked again once something happened in it. */
   private val outputs = java.util.concurrent.ConcurrentHashMap<String, Pair<CarThread, String>>()
 
@@ -136,16 +134,9 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
         .setOnClickListener { call(director) }.build())
     }
     if (project != null && project != DIRECTOR_TAB) {
-      val context = carContext.applicationContext
-      // A conversation, not a button: only its "reply" lets the car's assistant take the text. It reads the body
-      // aloud first. Cloudroom names the thread itself.
-      items.addItem(
-        conversation(carContext, "new-$project", "Neuer Thread", R.drawable.car_plus, "Was soll der Agent tun?", opened, true) {
-          // The assistant may pass on a mere "yes" to its own question as the reply: never a thread of that.
-          if (JUST_YES_OR_NO.matches(it)) throw CarError("Kein Auftrag verstanden. Bitte noch einmal.")
-          createThread(context, it, project)
-        },
-      )
+      // Listens at once. Cloudroom names the thread itself.
+      items.addItem(Row.Builder().setTitle("Neuer Thread").setImage(carContext.icon(R.drawable.car_plus))
+        .setOnClickListener { screenManager.push(ReplyScreen(carContext, null, project)) }.build())
     }
     val shown = if (project == DIRECTOR_TAB) listOfNotNull(current.director) else current.threads.filter { it.projectId == project }
     shown.take(limit() - 1).forEach { items.addItem(threadRow(it, current.texts[it.id])) }
@@ -221,8 +212,8 @@ private fun settingsList(carContext: CarContext): ListTemplate.Builder {
     .build()
   return ListTemplate.Builder().setSingleList(
     ItemList.Builder()
-      // Off: calls are understood by Cloudroom (or your OpenAI key), as in the phone app.
-      .addItem(row("Anrufe: Spracherkennung des Handys", PHONE_SPEECH, true))
+      // Off: Cloudroom first (or your OpenAI key), the phone only when that fails.
+      .addItem(row("Nur Spracherkennung des Handys", PHONE_SPEECH, false))
       .addItem(row("Fertige Antworten melden", NOTIFY, true))
       .addItem(row("Medienansicht als Liste", AS_LIST, false))
       .build(),
