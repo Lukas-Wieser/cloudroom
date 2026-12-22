@@ -208,7 +208,9 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
 
 /** The car's own settings; everything else of Cloudroom stays on the phone. */
 private fun resumeDownloads(context: Context) {
-  for (model in listOf(Whisper, Piper.voice)) if (model.enabled(context)) model.download(context)
+  // An earlier build downloaded a voice that this speech engine cannot use.
+  java.io.File(context.filesDir, "piper-de").deleteRecursively()
+  for (model in listOf(Whisper, NaturalVoice)) if (model.enabled(context)) model.download(context)
 }
 
 private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTemplate.Builder {
@@ -237,7 +239,7 @@ private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTempl
           )
         }
         model(R.string.car_whisper, WHISPER, Whisper)
-        model(R.string.car_piper, PIPER, Piper.voice)
+        model(R.string.car_natural_voice, NATURAL_VOICE, NaturalVoice)
       }
       .addItem(row(carContext.getString(R.string.car_notify), NOTIFY, true))
       .addItem(row(carContext.getString(R.string.car_media_list), AS_LIST, false))

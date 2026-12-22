@@ -6,38 +6,67 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import com.k2fsa.sherpa.onnx.GeneratedAudio
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
-import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import java.io.File
 import java.util.Locale
 import java.util.Optional
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
-const val PIPER = "piper"
+const val NATURAL_VOICE = "naturalVoice"
 
-/** A Piper voice on the phone, in German or English after the phone's language. */
-class PiperVoice(private val model: String, name: String, base: String, parts: List<ModelDownload.Part>) :
-  ModelDownload(PIPER, name, base, parts) {
+/** What the voice can speak; the phone's own voice does the rest. */
+private val LANGUAGES = setOf(
+  "en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu",
+  "id", "it", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi",
+)
+
+/** A natural voice on the phone (Supertonic 3), in the phone's language. Needs no eSpeak, which is under the GPL. */
+object NaturalVoice : ModelDownload(
+  NATURAL_VOICE, "supertonic-3",
+  "https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/resolve/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4/",
+  listOf(
+    ModelDownload.Part("duration_predictor.int8.onnx", 3700147, "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"),
+    ModelDownload.Part("text_encoder.int8.onnx", 36416150, "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"),
+    ModelDownload.Part("vector_estimator.int8.onnx", 78400833, "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"),
+    ModelDownload.Part("vocoder.int8.onnx", 25991073, "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"),
+    ModelDownload.Part("tts.json", 8253, null),
+    ModelDownload.Part("unicode_indexer.bin", 262144, "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"),
+    ModelDownload.Part("voice.bin", 517168, "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"),
+  ),
+) {
   private var engine: OfflineTts? = null
+
+  override fun ready(context: Context) = super.ready(context) && Locale.getDefault().language in LANGUAGES
 
   @Synchronized
   private fun generate(context: Context, sentence: String): GeneratedAudio {
+    fun file(name: String) = File(folder(context), name).path
     val tts = engine ?: OfflineTts(
       config = OfflineTtsConfig(
         model = OfflineTtsModelConfig(
-          vits = OfflineTtsVitsModelConfig(
-            model = File(folder(context), model).path,
-            tokens = File(folder(context), "tokens.txt").path,
-            dataDir = File(folder(context), "espeak-ng-data").path,
+          supertonic = OfflineTtsSupertonicModelConfig(
+            durationPredictor = file("duration_predictor.int8.onnx"),
+            textEncoder = file("text_encoder.int8.onnx"),
+            vectorEstimator = file("vector_estimator.int8.onnx"),
+            vocoder = file("vocoder.int8.onnx"),
+            ttsJson = file("tts.json"),
+            unicodeIndexer = file("unicode_indexer.bin"),
+            voiceStyle = file("voice.bin"),
           ),
           numThreads = 4,
         ),
       ),
     ).also { engine = it }
-    return tts.generate(sentence, 0, 1.0f)
+    val started = System.currentTimeMillis()
+    val config = GenerationConfig(sid = 6, speed = 1.1f, numSteps = 8, extra = mapOf("lang" to Locale.getDefault().language))
+    return tts.generateWithConfig(sentence, config).also {
+      Log.i("CloudroomCall", "voice: ${it.samples.size * 1000L / maxOf(1, it.sampleRate)} ms of speech in ${System.currentTimeMillis() - started} ms")
+    }
   }
 
   /** Blocks until said or [cancelled]. The next sentence is prepared while one plays. */
@@ -68,7 +97,7 @@ class PiperVoice(private val model: String, name: String, base: String, parts: L
         val next = queue.poll(100, TimeUnit.MILLISECONDS) ?: continue
         if (!next.isPresent) break
         val audio = next.get()
-        check(audio.sampleRate > 0 && audio.samples.isNotEmpty()) { "Piper could not say this" }
+        check(audio.sampleRate > 0 && audio.samples.isNotEmpty()) { "the voice could not say this" }
         val output = track ?: AudioTrack.Builder()
           .setAudioAttributes(attributes)
           .setAudioFormat(
@@ -79,7 +108,7 @@ class PiperVoice(private val model: String, name: String, base: String, parts: L
           .build().also {
             track = it
             it.play()
-            Log.i("CloudroomCall", "Piper starts after ${System.currentTimeMillis() - started} ms")
+            Log.i("CloudroomCall", "voice starts after ${System.currentTimeMillis() - started} ms")
           }
         val samples = audio.samples
         var at = 0
@@ -105,46 +134,4 @@ class PiperVoice(private val model: String, name: String, base: String, parts: L
       track?.release()
     }
   }
-}
-
-object Piper {
-  private val german = PiperVoice(
-    "de_DE-thorsten-medium.onnx", "piper-de",
-    "https://huggingface.co/csukuangfj/vits-piper-de_DE-thorsten-medium/resolve/da8bed7888b27d17e1aa8fbd53e6703ab939583a/",
-    listOf(
-        ModelDownload.Part("de_DE-thorsten-medium.onnx", 63201421, "1c305abe13dda2f50a9783da3e7645396833cdf2d09f24fa9a823c91293d65a6"),
-        ModelDownload.Part("tokens.txt", 907, null),
-        ModelDownload.Part("espeak-ng-data/phontab", 55796, null),
-        ModelDownload.Part("espeak-ng-data/phonindex", 39074, null),
-        ModelDownload.Part("espeak-ng-data/phondata", 550424, null),
-        ModelDownload.Part("espeak-ng-data/intonations", 2040, null),
-        ModelDownload.Part("espeak-ng-data/de_dict", 68276, null),
-        ModelDownload.Part("espeak-ng-data/en_dict", 166944, null),
-        ModelDownload.Part("espeak-ng-data/lang/gmw/de", 42, null),
-        ModelDownload.Part("espeak-ng-data/lang/gmw/en-US", 257, null),
-    ),
-  )
-  private val english = PiperVoice(
-    "en_US-amy-medium.onnx", "piper-en",
-    "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-medium/resolve/79936839cc9409b1a752a45c629fe21639e1c1b2/",
-    listOf(
-        ModelDownload.Part("en_US-amy-medium.onnx", 63201425, "fbaa8e36d8f26fe6f3ebb65cab461e629d8b37a5b7c5fb78fb64317db73e1c25"),
-        ModelDownload.Part("tokens.txt", 921, null),
-        ModelDownload.Part("espeak-ng-data/phontab", 55796, null),
-        ModelDownload.Part("espeak-ng-data/phonindex", 39074, null),
-        ModelDownload.Part("espeak-ng-data/phondata", 550424, null),
-        ModelDownload.Part("espeak-ng-data/intonations", 2040, null),
-        ModelDownload.Part("espeak-ng-data/de_dict", 68276, null),
-        ModelDownload.Part("espeak-ng-data/en_dict", 166944, null),
-        ModelDownload.Part("espeak-ng-data/lang/gmw/de", 42, null),
-        ModelDownload.Part("espeak-ng-data/lang/gmw/en-US", 257, null),
-    ),
-  )
-
-  /** The voice the setting downloads. */
-  val voice get() = if (Locale.getDefault().language == "de") german else english
-
-  /** The voice to speak with, or null for the phone's own: switched off, not downloaded, or another language. */
-  fun ready(context: Context) =
-    voice.takeIf { Locale.getDefault().language in listOf("de", "en") && it.ready(context) }
 }

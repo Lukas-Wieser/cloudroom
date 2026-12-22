@@ -28,20 +28,20 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
     pending?.let { pending = null; phoneVoice(it) }
   }
 
-  /** Stops the Piper voice that is speaking. */
-  private var piper: AtomicBoolean? = null
+  /** Stops the natural voice that is speaking. */
+  private var speaking: AtomicBoolean? = null
 
   fun say(text: String) {
-    piper?.set(true)
-    val voice = Piper.ready(app) ?: return phoneVoice(text)
+    speaking?.set(true)
+    if (!NaturalVoice.ready(app)) return phoneVoice(text)
     tts.stop()
-    val stopped = AtomicBoolean(false).also { piper = it }
+    val stopped = AtomicBoolean(false).also { speaking = it }
     thread {
       audio.requestAudioFocus(focus)
       try {
-        voice.speak(app, text, attributes, stopped::get)
+        NaturalVoice.speak(app, text, attributes, stopped::get)
       } catch (error: Throwable) {
-        Log.w("CloudroomCall", "Piper failed", error)
+        Log.w("CloudroomCall", "natural voice failed", error)
         // Silence would be worse than the phone's voice, which also reports when it is done.
         if (!stopped.get()) phoneVoice(text)
         return@thread
@@ -68,7 +68,7 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
   }
 
   fun stop() {
-    piper?.set(true)
+    speaking?.set(true)
     pending = null
     tts.stop()
     audio.abandonAudioFocusRequest(focus)

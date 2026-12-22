@@ -181,18 +181,18 @@ class CallService : Service() {
 
   private suspend fun say(text: String) {
     val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-    Piper.ready(applicationContext)?.let { piper ->
+    if (NaturalVoice.ready(applicationContext)) {
       try {
         // Hanging up cancels this coroutine, which stops the voice.
         kotlinx.coroutines.coroutineScope {
           val job = coroutineContext[kotlinx.coroutines.Job]!!
-          withContext(Dispatchers.IO) { piper.speak(applicationContext, text, attributes) { !job.isActive } }
+          withContext(Dispatchers.IO) { NaturalVoice.speak(applicationContext, text, attributes) { !job.isActive } }
         }
         return
       } catch (error: kotlin.coroutines.cancellation.CancellationException) {
         throw error
       } catch (error: Throwable) {
-        android.util.Log.w("CloudroomCall", "Piper failed", error)
+        android.util.Log.w("CloudroomCall", "natural voice failed", error)
       }
     }
     val voice = tts ?: suspendCancellableCoroutine { done ->
