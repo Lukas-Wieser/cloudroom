@@ -36,12 +36,13 @@ fun carSettings(context: Context) = context.getSharedPreferences("cloudroom-car"
 const val AS_LIST = "asList"
 const val NOTIFY = "notify"
 private const val MORE = "more"
+private const val DIRECTOR_TAB = "director"
 
 fun CarContext.icon(drawable: Int) = CarIcon.Builder(IconCompat.createWithResource(this, drawable)).build()
 
 /**
  * Laid out like a chat app: projects as tabs on the left, their threads as conversations with the car's own
- * "read aloud" and "reply", a button for the Director, and "Mehr" for the rest.
+ * "read aloud" and "reply", the Director as the first tab with its call button on every list, and "Mehr" for the rest.
  * With [only] set it is the plain list of one further project.
  */
 class MessagingScreen(carContext: CarContext, private val only: String? = null) : Screen(carContext), DefaultLifecycleObserver {
@@ -77,15 +78,20 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
   private fun refresh(executor: ScheduledExecutorService) {
     val context = carContext.applicationContext
     val result = runCatching {
-      val threads = loadThreads(context)
+      val found = loadDirector(context)
+      val all = loadThreads(context, found?.id)
+      // The Director has its own tab, with the real time of its last answer.
+      val director = found?.let { d -> all.firstOrNull { it.id == d.id }?.copy(title = d.title) ?: d }
+      val threads = all.filter { it.id != director?.id }
       val names = loadProjects(context)
       // Busiest project first.
       val projects = threads.groupBy { it.projectId }.entries.sortedByDescending { entry -> entry.value.maxOf { it.attentionAt } }
         .map { it.key to (names[it.key] ?: "Persönlich") }
       val shown = only ?: tab ?: projects.firstOrNull()?.first
-      val texts = threads.filter { it.projectId == shown }.take(limit())
+      val visible = if (shown == DIRECTOR_TAB) listOfNotNull(director) else threads.filter { it.projectId == shown }.take(limit())
+      val texts = visible
         .associate { it.id to (runCatching { loadOutput(context, it.id) }.getOrNull()?.take(500) ?: "Noch keine Antwort") }
-      State(threads, projects, loadDirector(context), texts)
+      State(threads, projects, director, texts)
     }
     main.post {
       if (poller !== executor) return@post
@@ -135,7 +141,8 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
 
   private fun threadList(current: State, project: String?): ListTemplate.Builder {
     val items = ItemList.Builder().setNoItemsMessage("Keine Threads")
-    current.threads.filter { it.projectId == project }.take(limit()).forEach { items.addItem(conversation(it, current.texts[it.id])) }
+    val shown = if (project == DIRECTOR_TAB) listOfNotNull(current.director) else current.threads.filter { it.projectId == project }
+    shown.take(limit()).forEach { items.addItem(conversation(it, current.texts[it.id])) }
     val list = ListTemplate.Builder().setSingleList(items.build())
     current.director?.let { director ->
       list.addAction(
@@ -146,13 +153,16 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
     return list
   }
 
+  /** A car shows four tabs at most: the Director, projects and "Mehr". */
+  private fun projectTabs(current: State) = if (current.director == null) 3 else 2
+
   private fun more(current: State): ListTemplate {
     val items = ItemList.Builder()
       .addItem(Row.Builder().setTitle("Neuer Thread").setImage(carContext.icon(R.drawable.car_new)).setBrowsable(true)
         .setOnClickListener { screenManager.push(ReplyScreen(carContext, null)) }.build())
       .addItem(Row.Builder().setTitle("Einstellungen").setImage(carContext.icon(R.drawable.car_more)).setBrowsable(true)
         .setOnClickListener { screenManager.push(SettingsScreen(carContext)) }.build())
-    current.projects.drop(3).take(limit() - 2).forEach { (id, name) ->
+    current.projects.drop(projectTabs(current)).take(limit() - 2).forEach { (id, name) ->
       items.addItem(Row.Builder().setTitle(name).setImage(carContext.icon(R.drawable.car_folder)).setBrowsable(true)
         .setOnClickListener { screenManager.push(MessagingScreen(carContext, id)) }.build())
     }
@@ -172,8 +182,9 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
       val error = failure ?: return ListTemplate.Builder().setHeader(header).setLoading(true).build()
       return ListTemplate.Builder().setHeader(header).setSingleList(ItemList.Builder().setNoItemsMessage(error).build()).build()
     }
-    val projects = current.projects.take(3)
-    val active = tab?.takeIf { id -> id == MORE || projects.any { it.first == id } } ?: projects.firstOrNull()?.first ?: MORE
+    val projects = current.projects.take(projectTabs(current))
+    val active = tab?.takeIf { id -> id == MORE || (id == DIRECTOR_TAB && current.director != null) || projects.any { it.first == id } }
+      ?: projects.firstOrNull()?.first ?: MORE
     val template = TabTemplate.Builder(object : TabTemplate.TabCallback {
       override fun onTabSelected(tabContentId: String) {
         tab = tabContentId
@@ -181,6 +192,9 @@ class MessagingScreen(carContext: CarContext, private val only: String? = null) 
         reload()
       }
     }).setHeaderAction(Action.APP_ICON)
+    if (current.director != null) {
+      template.addTab(Tab.Builder().setTitle("Director").setIcon(carContext.icon(R.drawable.car_agent)).setContentId(DIRECTOR_TAB).build())
+    }
     projects.forEach { (id, name) ->
       template.addTab(Tab.Builder().setTitle(name).setIcon(carContext.icon(R.drawable.car_folder)).setContentId(id).build())
     }
