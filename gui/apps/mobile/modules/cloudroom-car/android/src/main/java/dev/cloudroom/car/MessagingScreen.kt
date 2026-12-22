@@ -55,6 +55,8 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
   /** The project opened under "Mehr": shown in place, so the left column stays. */
   @Volatile private var picked: String? = null
   private var lastDirector: CarThread? = null
+  /** Answers already read, so a thread is only asked again once something happened in it. */
+  private val outputs = java.util.concurrent.ConcurrentHashMap<String, Pair<CarThread, String>>()
 
   init {
     lifecycle.addObserver(this)
@@ -92,8 +94,12 @@ class MessagingScreen(carContext: CarContext) : Screen(carContext), DefaultLifec
         else -> tab ?: projects.firstOrNull()?.first
       }
       val visible = if (shown == DIRECTOR_TAB) listOfNotNull(director) else threads.filter { it.projectId == shown }.take(limit())
-      val texts = visible
-        .associate { it.id to (runCatching { loadOutput(context, it.id) }.getOrNull()?.take(500) ?: "Noch keine Antwort") }
+      val texts = visible.associate { thread ->
+        val known = outputs[thread.id]?.takeIf { it.first == thread }?.second
+        val text = known ?: runCatching { loadOutput(context, thread.id)?.take(500) ?: "Noch keine Antwort" }.getOrNull()
+          ?.also { outputs[thread.id] = thread to it }
+        thread.id to (text ?: "")
+      }
       State(threads, projects, director, texts)
     }
     main.post {

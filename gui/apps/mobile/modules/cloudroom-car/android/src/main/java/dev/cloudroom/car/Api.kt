@@ -79,7 +79,12 @@ private fun requestOnce(context: Context, path: String, contentType: String?, bo
     return when (val code = connection.responseCode) {
       in 200..299 -> connection.inputStream.bufferedReader().use { it.readText() }
       in 300..399, 401 -> throw CarError(SIGN_IN)
-      else -> throw CarError("Cloudroom-Fehler (HTTP $code)")
+      else -> {
+        // The server says why, e.g. which limit a 429 is about.
+        val reason = runCatching { JSONObject(connection.errorStream.bufferedReader().use { it.readText() }).optString("message") }.getOrNull().orEmpty()
+        Log.w("CloudroomCar", "HTTP $code for ${if (body == null) "GET" else "POST"} $path: $reason")
+        throw CarError("Cloudroom-Fehler (HTTP $code)" + if (reason.isEmpty()) "" else ": ${reason.take(120)}")
+      }
     }
   } finally {
     connection.disconnect()
