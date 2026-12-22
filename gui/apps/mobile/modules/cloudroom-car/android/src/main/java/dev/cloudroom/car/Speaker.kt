@@ -9,6 +9,7 @@ import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Log
+import kotlin.concurrent.thread
 
 /** Reads text aloud through the car, with other audio turned down meanwhile. Android Auto needs Android 9+. */
 @Suppress("NewApi")
@@ -35,12 +36,15 @@ class Speaker(context: Context, private val onDone: () -> Unit = {}) {
     val voice = Piper.ready(app) ?: return phoneVoice(text)
     tts.stop()
     val stopped = AtomicBoolean(false).also { piper = it }
-    kotlin.concurrent.thread {
+    thread {
       audio.requestAudioFocus(focus)
       try {
         voice.speak(app, text, attributes, stopped::get)
       } catch (error: Throwable) {
         Log.w("CloudroomCall", "Piper failed", error)
+        // Silence would be worse than the phone's voice, which also reports when it is done.
+        if (!stopped.get()) phoneVoice(text)
+        return@thread
       }
       if (!stopped.get()) { audio.abandonAudioFocusRequest(focus); onDone() }
     }

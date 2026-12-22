@@ -68,6 +68,7 @@ class PiperVoice(private val model: String, name: String, base: String, parts: L
         val next = queue.poll(100, TimeUnit.MILLISECONDS) ?: continue
         if (!next.isPresent) break
         val audio = next.get()
+        check(audio.sampleRate > 0 && audio.samples.isNotEmpty()) { "Piper could not say this" }
         val output = track ?: AudioTrack.Builder()
           .setAudioAttributes(attributes)
           .setAudioFormat(
