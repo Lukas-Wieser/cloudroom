@@ -42,14 +42,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The thread id of a call that starts a new thread. */
 const val NEW_THREAD = "new"
 
-// What is said in a call, in either language.
-private val YES_WORDS = Regex("^\\W*(ja|senden|sende|yes|yeah|send)\\b")
-private val NO_WORDS = Regex("\\b(nicht|not|don't)\\b")
+// Ends a call, in either language.
 private val HANG_UP_WORDS = Regex("auflegen|hang up")
 
 /**
- * A "phone call" with one thread: the agent's last answer is spoken, you answer by voice, it is read back, and only
- * after "ja" it is sent; then the call waits for the agent's reply. Say "auflegen" or hang up to end.
+ * A "phone call" with one thread: the agent's last answer is spoken, you answer by voice, which is sent at once;
+ * then the call waits for the agent's reply. Say "auflegen" or hang up to end.
  */
 @SuppressLint("NewApi", "MissingPermission")
 class CallService : Service() {
@@ -139,12 +137,6 @@ class CallService : Service() {
       }
       silent = 0
       if (HANG_UP_WORDS.containsMatchIn(heard.lowercase())) break
-      say(getString(R.string.car_call_confirm, heard))
-      val yes = listen()?.lowercase().orEmpty()
-      if (!YES_WORDS.containsMatchIn(yes) || NO_WORDS.containsMatchIn(yes)) {
-        say(getString(R.string.car_call_not_sent))
-        continue
-      }
       try {
         io { if (isNew) createThread(applicationContext, heard) else sendMessage(applicationContext, id, heard) }
       } catch (error: CarError) {

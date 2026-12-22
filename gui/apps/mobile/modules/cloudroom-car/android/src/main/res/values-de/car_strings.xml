@@ -15,8 +15,6 @@
   <string name="car_call_open">%1$s. %2$s Was soll ich dem Agenten sagen?</string>
   <string name="car_no_answer">Noch keine Antwort</string>
   <string name="car_call_silence">Ich habe nichts gehört.</string>
-  <string name="car_call_confirm">Verstanden: %1$s. Soll ich das senden?</string>
-  <string name="car_call_not_sent">Nicht gesendet. Was soll ich sagen?</string>
   <string name="car_not_sent">Nicht gesendet</string>
   <string name="car_call_started">Der neue Thread ist gestartet.</string>
   <string name="car_call_waiting">Gesendet. Ich warte auf den Agenten.</string>
