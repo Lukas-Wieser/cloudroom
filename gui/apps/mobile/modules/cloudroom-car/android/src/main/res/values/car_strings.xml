@@ -23,8 +23,6 @@
   <string name="car_call_bye">Talk to you later.</string>
   <string name="car_call_director">Call Director</string>
   <string name="car_new_thread">New thread</string>
-  <string name="car_as_tiles">Show as tiles</string>
-  <string name="car_as_list">Show as list</string>
   <string name="car_unreadable">Threads cannot be read</string>
   <string name="car_no_threads">No threads</string>
   <string name="car_stop_agent">Stop agent</string>
@@ -42,7 +40,6 @@
   <string name="car_phone_only">Recognize on the phone only</string>
   <string name="car_whisper">Whisper on the phone</string>
   <string name="car_notify">Notify when an agent is done</string>
-  <string name="car_media_list">Media view as list</string>
   <string name="car_settings_title">Settings</string>
   <string name="car_call_running">Call running. Speak after the prompt.</string>
   <string name="car_hang_up">Hang up</string>

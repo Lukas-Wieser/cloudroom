@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit
 
 fun carSettings(context: Context) = context.getSharedPreferences("cloudroom-car", Context.MODE_PRIVATE)
 
-const val AS_LIST = "asList"
 const val NOTIFY = "notify"
 const val PHONE_SPEECH = "phoneSpeech"
 private const val MORE_TAB = "more"
@@ -242,7 +241,6 @@ private fun settingsList(carContext: CarContext, changed: () -> Unit): ListTempl
         model(R.string.car_natural_voice, NATURAL_VOICE, NaturalVoice)
       }
       .addItem(row(carContext.getString(R.string.car_notify), NOTIFY, true))
-      .addItem(row(carContext.getString(R.string.car_media_list), AS_LIST, false))
       .build(),
   )
 }

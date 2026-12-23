@@ -23,8 +23,6 @@
   <string name="car_call_bye">Bis später.</string>
   <string name="car_call_director">Director anrufen</string>
   <string name="car_new_thread">Neuer Thread</string>
-  <string name="car_as_tiles">Als Kacheln</string>
-  <string name="car_as_list">Als Liste</string>
   <string name="car_unreadable">Threads nicht lesbar</string>
   <string name="car_no_threads">Keine Threads</string>
   <string name="car_stop_agent">Agent stoppen</string>
@@ -42,7 +40,6 @@
   <string name="car_phone_only">Nur Spracherkennung des Handys</string>
   <string name="car_whisper">Whisper auf dem Handy</string>
   <string name="car_notify">Benachrichtigen, wenn Agent fertig</string>
-  <string name="car_media_list">Medienansicht als Liste</string>
   <string name="car_settings_title">Einstellungen</string>
   <string name="car_call_running">Gespräch läuft. Sprich nach der Ansage.</string>
   <string name="car_hang_up">Auflegen</string>
