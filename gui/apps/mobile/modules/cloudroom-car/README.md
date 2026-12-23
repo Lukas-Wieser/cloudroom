@@ -17,7 +17,8 @@ Both are optional, and the phone downloads them only when they are switched on i
 
 ## Trying it on a computer
 
-`dhu/` has profiles for Google's Desktop Head Unit: `desktop-head-unit -c dhu/bmw-f11.ini`.
+Start the head unit server in Android Auto's developer settings, run `adb forward tcp:5277 tcp:5277`, then Google's
+`desktop-head-unit`.
 
 In a real car, Android Auto shows the messaging screens only for apps installed from Google Play. Other builds appear as
 a media app and in message notifications.
