@@ -87,7 +87,8 @@ object NaturalVoice : ModelDownload(
   /** Blocks until said or [cancelled]. The next sentence is prepared while one plays. */
   fun speak(context: Context, text: String, attributes: AudioAttributes, cancelled: () -> Boolean) {
     val started = System.currentTimeMillis()
-    val sentences = text.split(Regex("(?<=[.!?:])\\s+|\\n+")).filter { it.any(Char::isLetterOrDigit) }
+    // Written out first: "3. Mai" and "z. B." do not end a sentence.
+    val sentences = speakable(text, Locale.getDefault().language).split(Regex("(?<=[.!?:])\\s+|\\n+")).filter { it.any(Char::isLetterOrDigit) }
     val queue = ArrayBlockingQueue<Optional<GeneratedAudio>>(2)
     var failure: Throwable? = null
     var done = false
